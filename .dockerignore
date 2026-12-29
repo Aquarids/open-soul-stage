@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.env*
+**/*.sqlite*
+**/.DS_Store
+**/__pycache__
+**/*.pyc
+.git
+tmp
+artifacts
+docs
+paper
+/checkpoint/
+/workbench/workshop-assets/

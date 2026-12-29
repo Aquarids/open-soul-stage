@@ -1,0 +1,269 @@
+#app:has(.night) {
+  background: #101226;
+}
+#app:has(.night) header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  border: 0;
+  padding: clamp(16px, 3vw, 36px) 5vw;
+  color: #efe1ce;
+}
+#app:has(.night) .brand {
+  font:
+    normal 19px Georgia,
+    serif;
+  letter-spacing: 0.08em;
+}
+#app:has(.night) .brand svg {
+  color: #ffcda2;
+}
+#app:has(.night) nav a {
+  color: #f3e9e4;
+  font-weight: 400;
+  text-shadow: 0 1px 6px #151224;
+}
+#app:has(.night) nav a:hover {
+  background: #fff1;
+}
+.night {
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+  min-height: max(620px, 100svh);
+  color: #fff1dc;
+  background: #101226;
+}
+.night .scene,
+.night:before,
+.night .dust {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.night .scene {
+  object-fit: cover;
+  object-position: 62% 36%;
+  filter: saturate(0.58) brightness(0.77);
+  z-index: -3;
+  animation: arrive 3s ease-out;
+}
+.night:before {
+  content: "";
+  z-index: -2;
+  background:
+    radial-gradient(ellipse at 76% 42%, #ffab692e, transparent 31%),
+    radial-gradient(ellipse at 18% 90%, #995f662c, transparent 40%),
+    linear-gradient(
+      90deg,
+      #0d1023 0%,
+      #101329f7 15%,
+      #111630d6 34%,
+      #14183b45 61%,
+      #19163322 80%,
+      #12112877
+    ),
+    linear-gradient(
+      180deg,
+      #080d27ba,
+      #191c5144 28%,
+      #19174235 54%,
+      #0d1025e6 100%
+    );
+}
+.night .dust {
+  z-index: -1;
+}
+.night .dust i {
+  position: absolute;
+  background: #ffe1ab;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  box-shadow: 0 0 9px 2px #ffb17075;
+  animation: glint 8s infinite ease-in-out alternate;
+}
+.night .invitation {
+  margin: 90px 0 70px 11vw;
+  width: fit-content;
+}
+.night .moon {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #ffcd97;
+}
+.night .moon svg {
+  width: 29px;
+  height: 29px;
+  stroke-width: 1.25;
+  filter: drop-shadow(0 0 10px #fbae5c80);
+}
+.night .moon:after {
+  content: "";
+  width: 82px;
+  height: 1px;
+  background: linear-gradient(90deg, #ffcd976e, transparent);
+}
+.night h1 {
+  font:
+    400 clamp(42px, 4.45vw, 77px)/1.47 "Songti SC",
+    "STSong",
+    "Noto Serif CJK SC",
+    serif;
+  letter-spacing: 0.085em;
+  margin: 23px 0 16px;
+  text-shadow: 0 3px 22px #11122944;
+}
+.night p {
+  font-size: clamp(16px, 1.27vw, 21px);
+  letter-spacing: 0.11em;
+  color: #e3d7d1;
+}
+.night .doors {
+  display: flex;
+  gap: 16px;
+  margin-top: 48px;
+}
+.night button,
+.night .whisper {
+  border-radius: 40px;
+  background: #17182e69;
+  backdrop-filter: blur(14px);
+  border: 1px solid #fff3da42;
+  color: #fff2de;
+  font-weight: 400;
+  transition:
+    background 0.25s,
+    box-shadow 0.25s;
+}
+.night .doors button {
+  padding: 14px 27px;
+  letter-spacing: 0.055em;
+  font-size: 16px;
+}
+.night button:hover {
+  background: #ffffff24;
+}
+.night .adopt {
+  background: #ffd5ac;
+  color: #412536;
+  border-color: #ffe1bd;
+  box-shadow: 0 4px 32px #ffb87a33;
+  animation: breathe 5s infinite ease-in-out;
+}
+.night .adopt:hover {
+  background: #ffe0be;
+  box-shadow: 0 0 38px #ffc18470;
+}
+.night .whisper {
+  position: absolute;
+  bottom: 16%;
+  right: 10%;
+  padding: 13px 22px;
+  letter-spacing: 0.05em;
+  animation: hello 1.2s 0.4s both;
+}
+.night .whisper:after {
+  content: "";
+  position: absolute;
+  right: 22%;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: #373144;
+  border: solid #fff3da42;
+  border-width: 1px 0 0 1px;
+}
+@keyframes arrive {
+  from {
+    transform: scale(1.025);
+  }
+}
+@keyframes glint {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.8;
+    transform: translateY(-14px);
+  }
+}
+@keyframes hello {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+@keyframes breathe {
+  0%,
+  22%,
+  94%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+@media (max-width: 800px) {
+  .night .scene {
+    height: 65%;
+    object-position: 68% 35%;
+    mask-image: linear-gradient(#000 62%, transparent);
+  }
+  .night:before {
+    background:
+      linear-gradient(
+        180deg,
+        #080d27be,
+        #1a184229 25%,
+        #11132a44 38%,
+        #101226 65%
+      ),
+      radial-gradient(circle at 70% 25%, #ffbb7a2b, transparent 35%);
+  }
+  .night .invitation {
+    margin: 0 7vw 8svh;
+    align-self: end;
+    padding-top: 49svh;
+  }
+  .night h1 {
+    font-size: clamp(36px, 8vw, 46px);
+    margin: 10px 0;
+  }
+  .night .doors {
+    gap: 10px;
+    margin-top: 28px;
+  }
+  .night .doors button {
+    font-size: 14px;
+    padding: 12px clamp(12px, 4vw, 24px);
+  }
+  .night .whisper {
+    right: 6%;
+    bottom: auto;
+    top: 39svh;
+    padding: 9px 14px;
+    font-size: 12px;
+  }
+  .night .moon svg {
+    height: 21px;
+    width: 21px;
+  }
+  .night p {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .night * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

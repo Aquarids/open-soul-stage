@@ -1,0 +1,38 @@
+services:
+  workbench:
+    build: .
+    environment:
+      SOULSTAGE_HOST_GATEWAY: host.docker.internal
+      AVATAR_WORKER: http://avatar-worker:8041
+    ports:
+      - "127.0.0.1:3322:3322"
+    volumes:
+      - profiles:/app/data
+      - checkpoints:/app/checkpoint
+    env_file:
+      - path: ./workbench/frontend/.env.local
+        required: false
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3322/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      start_period: 90s
+      start_interval: 1s
+      timeout: 4s
+      retries: 3
+  avatar-worker:
+    build:
+      context: .
+      dockerfile: workbench/avatar-worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /engine/tmp:size=768m,mode=1777
+    mem_limit: 3g
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  profiles:
+  checkpoints:

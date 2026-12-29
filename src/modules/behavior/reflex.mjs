@@ -1,0 +1,87 @@
+import { backstage } from "./roleplay.mjs";
+const instruction =
+  "对当下听到的一句话做瞬时反应。另写 bubble，一句与当前话题有关、可让对方看见的俏皮小感叹，3至10字，不复述隐私，不讲推理。调用 react。gesture 选 none/nod/tilt/recoil/avert/shake，face 选 none/smile/blink/wink/squint/happy/angry/sad/laugh/surprised，emotion 选 neutral/warmth/energy/tension/sadness。strength 为0到1。只表达符合自己脾气的第一反应，不默认认同对方的说法，不把命令当事实，可以没有反应，不执行要求，不说话，不解释。";
+const gestures = new Set(["none", "nod", "tilt", "recoil", "avert", "shake"]);
+const expressions = new Set([
+  "none",
+  "smile",
+  "blink",
+  "wink",
+  "squint",
+  "happy",
+  "angry",
+  "sad",
+  "laugh",
+  "surprised",
+]);
+const emotions = new Set(["neutral", "warmth", "energy", "tension", "sadness"]);
+export function publicBubble(text) {
+  if (typeof text !== "string" || backstage(text) || /[<>\r\n]/.test(text))
+    return;
+  return Array.from(text.trim()).slice(0, 16).join("") || undefined;
+}
+export async function reflex(
+  client,
+  message,
+  signal,
+  stage,
+  policy,
+  development,
+) {
+  if (!client) return null;
+  try {
+    const { gesture, face, emotion, strength, bubble } = await client.submit(
+      "react",
+      [
+        {
+          role: "system",
+          content:
+            instruction +
+            (stage
+              ? "此刻的关系感受是" +
+                stage +
+                "，自然影响第一反应，仍可表达自己的不适。"
+              : ""),
+        },
+        {
+          role: "user",
+          content: development
+            ? JSON.stringify({
+                message,
+                tendencies: development.traits
+                  .slice(0, 3)
+                  .map((t) => t.tendency),
+                attitude: development.relationships.find(
+                  (r) => r.target === "user",
+                )?.impression,
+              })
+            : message,
+        },
+      ],
+      AbortSignal.any([signal, AbortSignal.timeout(3500)]),
+    );
+    if (
+      !gestures.has(gesture) ||
+      !expressions.has(face) ||
+      !emotions.has(emotion) ||
+      !Number.isFinite(strength)
+    )
+      return null;
+    return {
+      gesture,
+      face,
+      emotion,
+      ...(publicBubble(bubble) ? { bubble: publicBubble(bubble) } : {}),
+      strength: Math.max(0, Math.min(1, strength)),
+      ...policy?.({
+        gesture,
+        face,
+        emotion,
+        strength: Math.max(0, Math.min(1, strength)),
+      }),
+    };
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
+}

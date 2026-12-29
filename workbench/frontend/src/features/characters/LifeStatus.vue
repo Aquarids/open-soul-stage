@@ -1,0 +1,128 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { Member } from "./community";
+const props = defineProps<{
+  life: NonNullable<Member["life"]>;
+  due?: number;
+}>();
+const labels: Record<string, string> = {
+  hunger: "饥饿",
+  thirst: "口渴",
+  fatigue: "疲劳",
+  boredom: "无聊",
+  loneliness: "孤独",
+  socialFatigue: "社交疲劳",
+  curiosity: "好奇",
+  comfort: "安心感",
+};
+const plans = { active: "正在做", later: "想做", paused: "暂缓" };
+const levels = computed(() =>
+  Object.entries({ ...props.life.needs, ...props.life.feelings }).filter(
+    ([key]) => labels[key],
+  ),
+);
+const time = (n: number) =>
+  n <= 0
+    ? "刚刚"
+    : n < 60
+      ? n + " 分钟"
+      : Math.floor(n / 60) + " 小时" + (n % 60 ? " " + (n % 60) + " 分钟" : "");
+</script>
+<template>
+  <details class="life">
+    <summary>生活状态</summary>
+    <p v-if="life.activity">
+      {{ life.activity.started ? "" : "准备" }}{{ life.activity.name }} · 还需约
+      {{ time(life.activity.remainingMinutes) }}
+    </p>
+    <small v-if="due !== undefined">{{
+      due < 60000
+        ? "即将重新考虑"
+        : "约 " + time(Math.ceil(due / 60000)) + " 后再考虑"
+    }}</small>
+    <p v-for="s in life.senses" :key="s">{{ s }}</p>
+    <div v-for="[key, n] in levels" :key="key" class="level">
+      <span>{{ labels[key] }}</span><meter
+        :aria-label="labels[key]"
+        :value="n"
+        max="100"
+      /><span>{{ n }}</span>
+    </div>
+    <p v-if="life.lastSleepMinutes != null">
+      上次睡眠时长 {{ time(life.lastSleepMinutes) }}
+    </p>
+    <p v-for="habit in life.typicalAroundNow" :key="habit.activity">
+      有 {{ habit.days }} 天在 {{ habit.around }} 左右{{ habit.activity }}
+    </p>
+    <details v-if="life.plans.length">
+      <summary>个人打算 · {{ life.plans.length }}</summary>
+      <p v-for="p in life.plans" :key="p.id">
+        <small>{{ p.due ? "等着再想" : plans[p.state] }}</small>　{{ p.goal
+        }}<small v-if="p.revisitMinutes">
+          · {{ time(p.revisitMinutes) }}后再想</small
+        >
+      </p>
+    </details>
+    <details v-if="life.recent.length">
+      <summary>最近做过的事</summary>
+      <p v-for="e in life.recent" :key="e.title + e.minutesAgo">
+        <small>{{ time(e.minutesAgo) }}{{ e.minutesAgo ? "前" : "" }}</small
+        >　{{ e.title }}
+      </p>
+    </details>
+  </details>
+</template>
+<style scoped>
+.life {
+  background: #ffffff08;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+small {
+  color: var(--muted);
+}
+p,
+.level,
+details details,
+.life > small {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.life > small {
+  display: block;
+}
+.level {
+  display: grid;
+  grid-template-columns: 5em minmax(40px, 1fr) 2em;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.level span:last-child {
+  text-align: right;
+  color: var(--muted);
+}
+meter {
+  width: 100%;
+  height: 10px;
+}
+meter::-webkit-meter-bar {
+  background: var(--line);
+  border: 0;
+}
+meter::-webkit-meter-optimum-value {
+  background: var(--accent);
+  border-radius: 8px;
+}
+details details {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+</style>

@@ -1,0 +1,214 @@
+.studio {
+  max-width: 1120px;
+}
+.studio .tabs,
+.studio .versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 12px;
+}
+.studio .tabs button:not(.import) {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding-inline: 12px;
+}
+.studio .tabs .chosen:not(.import) {
+  color: var(--accent);
+  background: #ffcd9814;
+}
+.studio .import {
+  margin-left: auto;
+}
+.stage-layout {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.stage-layout .panel {
+  margin: 8px 0;
+  min-width: 0;
+}
+.studio .canvas {
+  padding: 0;
+  min-height: 500px;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse at 50% 18%, #443750, transparent 70%), #191a31;
+  position: sticky;
+  top: 24px;
+}
+.canvas > img {
+  width: 100%;
+  max-height: 74svh;
+  object-fit: contain;
+}
+.dream {
+  text-align: center;
+  padding: 24px;
+}
+.dream svg {
+  width: 42px;
+  height: 42px;
+  color: var(--accent);
+  margin-bottom: 20px;
+  stroke-width: 1.2;
+}
+.studio h2 {
+  font: 400 24px var(--serif);
+}
+.studio textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: #121427;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  margin: 12px 0;
+}
+.studio fieldset {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.studio fieldset textarea {
+  margin: 0 0 4px;
+}
+.studio .hint a,
+.studio summary,
+.studio [role="status"] {
+  color: var(--accent);
+}
+.studio .pass,
+.studio .route {
+  width: 100%;
+  margin-top: 18px;
+}
+.studio .versions button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.studio .thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.studio summary {
+  cursor: pointer;
+}
+.studio .note {
+  text-align: right;
+}
+.studio [role="status"],
+.studio [role="alert"] {
+  padding: 10px 0;
+}
+.pulse {
+  display: inline-block;
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  margin-right: 10px;
+  animation: glint 1.5s alternate infinite;
+}
+@media (max-width: 760px) {
+  .stage-layout {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .studio .canvas {
+    position: static;
+    min-height: 230px;
+  }
+  .studio .import {
+    margin-left: 0;
+  }
+  .studio .tabs button {
+    font-size: 13px;
+  }
+  .studio .row {
+    flex-wrap: wrap;
+  }
+  .canvas > img {
+    max-height: 44svh;
+  }
+}
+
+.studio .job {
+  margin: 16px 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 20px;
+}
+.studio .milestones {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0;
+}
+.milestones i {
+  height: 4px;
+  flex: 1;
+  border-radius: 4px;
+  background: var(--line);
+}
+.milestones .reached {
+  background: var(--accent);
+}
+.studio .annotation {
+  margin-bottom: 18px;
+}
+.studio .pass:not(.primary) {
+  background: transparent;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.model-feedback {
+  border-block: 1px solid var(--line);
+  padding: 18px 0;
+  margin: 18px 0;
+}
+.model-feedback h3 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.model-feedback form button {
+  margin: 0 0 12px auto;
+}
+.model-feedback small {
+  display: block;
+  line-height: 1.65;
+}
+.feedback-log {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 260px;
+  overflow: auto;
+  gap: 10px;
+}
+.feedback-log p {
+  max-width: 94%;
+  padding: 10px 14px;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 14px 14px 14px 3px;
+  background: #ffffff0b;
+  flex: none;
+}
+.feedback-log .user {
+  align-self: flex-end;
+  border-radius: 14px 14px 3px 14px;
+  background: #ffce9d14;
+}
+.feedback-log .user small {
+  color: var(--accent);
+}
