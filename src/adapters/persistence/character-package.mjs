@@ -236,9 +236,9 @@ async function install(db, fd, binding, onInstall, market) {
   const header = readFrame(fd);
   const scene = market && header.addon?.type === "scene";
   if (market) market.check(header.addon);
-  if (market?.preview && header.addon?.type === "world") {
+  if (market?.preview && ["world", "story"].includes(header.addon?.type)) {
     requireValid(
-      header.format === "SoulStage/world/1" &&
+      header.format === "SoulStage/" + header.addon.type + "/1" &&
         readFrame(fd).end === 0 &&
         readSync(fd, Buffer.alloc(1)) === 0,
     );

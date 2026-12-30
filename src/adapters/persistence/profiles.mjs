@@ -1,3 +1,5 @@
+import { localImpression } from "../../modules/behavior/familiarity.mjs";
+import { perceive } from "../../modules/behavior/affect.mjs";
 import { openSchema } from "./schema.mjs";
 import { relationship } from "../../modules/behavior/relationship.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -168,6 +170,23 @@ export function openProfiles(file) {
     recordTurn(id, event, turn) {
       db.exec("BEGIN IMMEDIATE");
       try {
+        if (turn.speech && turn.performance !== "sing") {
+          const now = Date.now();
+          const sensation = localImpression(
+            this.context(id, 32),
+            "assistant",
+            turn.speech,
+            now,
+            undefined,
+            JSON.parse(this.read(id)),
+          );
+          turn.affect = perceive(
+            turn.affect ?? this.affect(id),
+            null,
+            now,
+            sensation,
+          );
+        }
         if (turn.affect) this.saveAffect(id, turn.affect);
         const after = event.live
           ? db
@@ -235,6 +254,7 @@ export function openProfiles(file) {
             Date.now(),
             turn.performance === "sing" ? "song" : "text",
           );
+          if (turn.performance !== "sing") this.onReply?.(id, reply.created_at);
           if (turn.audio)
             db.prepare("INSERT INTO message_audio VALUES (?,?,?)").run(
               reply.id,

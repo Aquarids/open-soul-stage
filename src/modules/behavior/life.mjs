@@ -45,6 +45,8 @@ export const lifeFields = {
       {
         id: int,
         goal: str,
+        progress: str,
+        nextStep: str,
         priority: oneOf("high", "normal", "low"),
         state: oneOf("active", "later", "paused", "done", "drop"),
         afterMinutes: num,
@@ -60,7 +62,7 @@ export const lifeRule = [
   "bag 是随身携带的物品，itemsOnSurface 是实际摆在台面上的物品。只有站到台面旁，才可用 place 放下或 take 拿走。物品放下后才可说已经摆好，自己或同伴拿起后才能吃喝。",
   "说到自己今天做过什么，先核对 life.today。intake 是你实际吃喝的时间与内容，收到、赠送、讨论和吃喝是不同事件。按当地日期区分今天和昨天，午睡或离开房间不代表过了一天；记忆的 when 是记录时间，摘要可能涵盖更早的经历。needs 为 0 到 100 的当前身体感受，数值很低意味着需求已经满足。",
   "你有自己的生活。自主活动没有新发言时，不要向访客汇报或无端召唤同伴。想起某人、想尝试一项爱好，或只是独处，都可以由自己发起。先看 life 中的身体感受、情绪、作息、经历、同伴关系和未完打算，再决定此刻最想做什么。习惯是过去的记录，感受有时会冲突，都不是命令。可以改变主意，也可以继续安静做事。无需对外播报生活状态或计划。",
-  "life.firstToday 或 life.justWoke 时结合 previousDay 的经历和今天的处境想想今天想做的事，可有可无。用 plans 只提交有变化的意图，新增用 goal 和 priority(high/normal/low)，更新用已有 id。state=active 当前专注，later 择机或 afterMinutes 分钟后再想（due=true 表示已到自己选的复看时间），paused 暂停，done 已经完成，drop 放弃。只凭现场或执行回执确认完成。聊天不会取消打算，插曲结束后自己决定是否恢复。",
+  "life.firstToday 或 life.justWoke 时结合 previousDay 的经历和今天的处境想想今天想做的事，可有可无。用 plans 只提交有变化的意图，新增用 goal 和 priority(high/normal/low)，更新用已有 id，progress 记实际进度，nextStep 记下一步。life.closed 是已结束的计划。state=active 当前专注，later 择机或 afterMinutes 分钟后再想（due=true 表示已到自己选的复看时间），paused 暂停，done 已经完成，drop 放弃。只凭现场或执行回执确认完成。聊天不会取消打算，插曲结束后自己决定是否恢复。",
   "要做就调用动作，可不说话。活动未结束可边聊边做，不必重复启动。确有下一步才用 next=continue，否则用 reconsiderMinutes 表示隔几分钟再考虑。重要事件会提前唤起。睡觉用 sleep，可选 durationMinutes。食物只能从现场取得或制作，再选 edibles 里的一项实际吃喝。根据 needs 和感受考虑身体状况；一条路走不通时，优先考虑其他可行途径，查看当前 activities 以及其他地点的 services。闲聊、走近、记忆里的物品都不会消除饥渴。",
 ].join("");
 
@@ -356,15 +358,26 @@ export function lifeView(m, now, zone) {
       events: l.yesterday.highlights,
     },
     places: l.visits,
-    recent: l.history
-      .slice(0, 5)
-      .map((v) => ({
-        title: v.title,
-        when: localStamp(v.at, now, zone),
-        minutesAgo: minutes(now, v.at),
-      })),
+    recent: l.history.slice(0, 5).map((v) => ({
+      title: v.title,
+      when: localStamp(v.at, now, zone),
+      minutesAgo: minutes(now, v.at),
+    })),
+    closed: l.closed?.slice(-4),
     plans: l.plans.map(
-      ({ id, goal, state, priority, revisit, due, since }) => ({
+      ({
+        id,
+        goal,
+        state,
+        priority,
+        revisit,
+        due,
+        since,
+        progress,
+        nextStep,
+      }) => ({
+        progress,
+        nextStep,
         id,
         goal,
         state,
@@ -382,7 +395,7 @@ export function lifeView(m, now, zone) {
   };
 }
 
-export function revisePlans(m, action, now, zone) {
+export function revisePlans(m, action, now, zone, archive) {
   const l = beginLife(m, now, zone);
   l.plannedDay = l.day.day;
   l.justWoke = false;
@@ -397,6 +410,8 @@ export function revisePlans(m, action, now, zone) {
     !l.plans.some((p) => p.state === "active")
   )
     changes.push({ goal, state: "active" });
+  if (!changes.length) return;
+  const previous = new Map(l.plans.map((plan) => [plan.id, { ...plan }]));
   for (const update of changes) {
     if (!["active", "later", "paused", "done", "drop"].includes(update?.state))
       continue;
@@ -404,16 +419,28 @@ export function revisePlans(m, action, now, zone) {
     let plan = l.plans.find((t) =>
       update.id != null ? t.id === update.id : t.goal === text,
     );
-    if (["done", "drop"].includes(update.state)) {
-      if (plan) l.plans.splice(l.plans.indexOf(plan), 1);
-      continue;
-    }
     if (!plan) {
       if (!text || update.id != null || l.plans.length >= 8) continue;
       plan = { id: ++l.serial, goal: text, priority: "normal", since: now };
       l.plans.push(plan);
     }
     if (text) plan.goal = text;
+    if (clean(update.progress)) plan.progress = clean(update.progress);
+    if (typeof update.nextStep === "string")
+      plan.nextStep = clean(update.nextStep);
+    if (["done", "drop"].includes(update.state)) {
+      const closed = {
+        id: plan.id,
+        goal: plan.goal,
+        state: update.state,
+        progress: plan.progress,
+        at: now,
+      };
+      l.closed = [...(l.closed ?? []), closed].slice(-4);
+      archive?.(closed);
+      l.plans.splice(l.plans.indexOf(plan), 1);
+      continue;
+    }
     if (update.state === "active")
       for (const p of l.plans) if (p.state === "active") p.state = "paused";
     plan.state = update.state;
@@ -422,6 +449,16 @@ export function revisePlans(m, action, now, zone) {
     if (Number.isFinite(update.afterMinutes) && update.afterMinutes > 0)
       plan.revisit = now + clamp(update.afterMinutes, 1, 7 * 1440) * minute;
     else delete plan.revisit;
+  }
+  for (const plan of l.plans) {
+    const before = previous.get(plan.id);
+    if (
+      !before ||
+      ["goal", "state", "progress", "nextStep", "priority", "revisit"].some(
+        (k) => before[k] !== plan[k],
+      )
+    )
+      archive?.(plan);
   }
 }
 

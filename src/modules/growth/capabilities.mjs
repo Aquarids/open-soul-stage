@@ -4,7 +4,9 @@ import {
   productionValue,
   productionContract,
 } from "./production.mjs";
+import { narrativeSpec } from "./narrative.mjs";
 export const policies = {
+  narrative: narrativeSpec,
   life: [
     "思考与互动",
     "生活感受",
@@ -181,6 +183,12 @@ export const policyMenu = Object.entries(policies)
   .join("，");
 export function policyContract(kind) {
   if (kind === "production") return productionContract;
+  if (kind === "narrative")
+    return (
+      "只可编排环境事件，输入示例 " +
+      JSON.stringify(narrativeSpec[4]) +
+      "。指定故事时返回 order 为候选 id 的有序子集，自主叙事时返回 places 为公共地点 id 的有序子集，空数组表示暂缓。可以按公开活动统计、时段、天气等条件筛选。delay 是30至720分钟的下一次观察间隔。不得指定角色、行动、情绪或写入记忆。"
+    );
   const [, name, description, bounds, sample] = policies[kind];
   return (
     (kind === "initialization"
@@ -206,6 +214,16 @@ export function validatePolicy(kind, value) {
       ["steps", "titles", "appearance"].includes(key)
     )
       continue;
+    if (kind === "narrative" && ["order", "places"].includes(key)) {
+      if (
+        !Array.isArray(v) ||
+        v.length > 64 ||
+        !v.every((x) => typeof x === "string") ||
+        new Set(v).size !== v.length
+      )
+        throw Error("叙事事件排序无效");
+      continue;
+    }
     if (!Object.hasOwn(bounds, key)) throw Error("unknown_policy_output");
     const allowed = bounds[key];
     if (
@@ -241,6 +259,7 @@ export function coreWorlds(kind) {
   return [
     "life",
     "schedule",
+    "narrative",
     "habits",
     "thought",
     "activity",

@@ -1,3 +1,4 @@
+import { storyDefinition } from "../../src/modules/world/story.mjs";
 import {
   worldDefinition,
   packageTypeMatches,
@@ -33,7 +34,14 @@ import {
 function metadata(value, expected) {
   const { type, id, version, name, description = "" } = value ?? {};
   if (
-    !["scene", "world", "character", "skin", ...wearableTypes].includes(type) ||
+    ![
+      "scene",
+      "world",
+      "story",
+      "character",
+      "skin",
+      ...wearableTypes,
+    ].includes(type) ||
     !validId(id) ||
     !packageTypeMatches(id, type) ||
     !validVersion(version) ||
@@ -58,6 +66,28 @@ function metadata(value, expected) {
       (expected && value.worldId !== expected.worldId))
   )
     throw Error("场景所属世界与清单不一致。");
+  if (type === "story") {
+    const story = storyDefinition(value);
+    const { worldId, requires } = value;
+    if (
+      expected &&
+      (expected.worldId !== worldId ||
+        JSON.stringify(expected.requires) !== JSON.stringify(requires) ||
+        JSON.stringify(expected.worlds) !== JSON.stringify(worlds))
+    )
+      throw Error("故事依赖与目录不一致。");
+    return {
+      type,
+      id,
+      name,
+      description,
+      version,
+      worlds,
+      worldId,
+      requires,
+      story,
+    };
+  }
   if (type === "world") {
     const world = worldDefinition(value);
     const requires = value.requires;
@@ -168,7 +198,10 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
       assets: db
         .prepare("SELECT meta FROM market_assets ORDER BY rowid DESC")
         .all()
-        .map((row) => JSON.parse(row.meta)),
+        .map((row) => {
+          const { story, ...meta } = JSON.parse(row.meta);
+          return meta;
+        }),
       outfits,
       profiles: profiles.map((p) => ({
         ...p,
@@ -238,6 +271,21 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
               check: (v) => metadata(v, expected),
             }),
       );
+      if (meta.type === "story") {
+        for (const [id, min] of Object.entries(meta.requires)) {
+          const dep = JSON.parse(find(id)?.meta ?? "null");
+          if (
+            !dep ||
+            compareVersions(dep.version, min) < 0 ||
+            (id === meta.worldId
+              ? dep.type !== "world"
+              : dep.type !== "scene" ||
+                dep.worldId !== meta.worldId ||
+                !dep.worlds.includes("3d"))
+          )
+            throw Error("缺少故事所需的世界或场景 " + id + " v" + min);
+        }
+      }
       if (meta.type === "world") {
         for (const [dep, ver] of Object.entries(meta.requires)) {
           const row = find(dep);
@@ -314,6 +362,24 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
   async function use({ id, owner, remove, attach, replaceModel }) {
     const item = current(id);
     if (remove) {
+      if (
+        item.type === "story" &&
+        db
+          .prepare(
+            "select 1 from shared_world where json_extract(body,'$.narrative.id')=? and json_extract(body,'$.narrative.finished') is not 1",
+          )
+          .get(id)
+      )
+        throw Error("存档正在演绎这个故事，请先结束演绎。");
+      if (
+        ["world", "scene"].includes(item.type) &&
+        db
+          .prepare(
+            "select 1 from market_assets a, json_each(a.meta,'$.requires') r where json_extract(a.meta,'$.type')='story' and r.key=?",
+          )
+          .get(id)
+      )
+        throw Error("已安装的故事依赖该资源，请先卸载故事。");
       if (item.type === "world" && worlds.used(id))
         throw Error("该世界有存档，已保留世界包。");
       if (item.type === "scene") {
@@ -331,6 +397,7 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
       unlinkSync(item.path);
       return { message: "已卸载资源包，已创建的角色和场景仍然保留。" };
     }
+    if (item.type === "story") throw Error("请到世界设置选择故事。");
     if (item.type === "scene" || item.type === "world")
       throw Error("场景随世界加载，请在世界设置选择存档。");
     if (wearableTypes.includes(item.type)) {

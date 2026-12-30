@@ -1,4 +1,5 @@
 import { developmentStore } from "../../adapters/persistence/development.mjs";
+import { compact, terms } from "../../modules/memory/graph.mjs";
 import { memoryStore } from "../../adapters/persistence/memory.mjs";
 import { consolidate, digest } from "../../modules/memory/consolidate.mjs";
 import { setImmediate as yieldTask } from "node:timers/promises";
@@ -17,6 +18,26 @@ export function characterMemory(
    SELECT owner,CASE WHEN organized_at>0 AND organized_at<sleeping_until THEN organized_at ELSE 0 END,sleeping_until,
      COALESCE((SELECT MAX(id) FROM messages WHERE profile_id=owner AND created_at<=CASE WHEN organized_at>0 AND organized_at<sleeping_until THEN organized_at ELSE sleeping_until END),0)
    FROM memory_state WHERE sleeping_until>0;`);
+  db.exec(`CREATE TABLE IF NOT EXISTS experience_world(
+    message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, save INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS experience_save ON experience_world(save,message)`);
+  const assign = db.prepare(
+    "INSERT INTO experience_world(message,save) VALUES(?,?)",
+  );
+  const episodes = `SELECT c.text,c.first_seen at,s.actor,s.name,s.kind
+    FROM memory_cards c LEFT JOIN experience_world x ON x.message=c.source
+    LEFT JOIN memory_social s ON s.owner=c.owner AND s.message_id=c.source
+    WHERE c.owner=? AND c.who='事件' AND (x.save=? OR (x.save IS NULL AND s.actor IS NOT NULL AND instr(c.text,?)=1))
+    AND c.first_seen>=? AND c.first_seen<? AND (s.actor IS NULL OR s.actor!='user')`;
+  const personal = db.prepare(
+    episodes + " ORDER BY c.first_seen DESC,c.source DESC LIMIT 160",
+  );
+  const related = db.prepare(
+    episodes +
+      ` AND c.id IN (SELECT card FROM memory_links WHERE owner=? AND entity IN(SELECT value FROM json_each(?))
+    GROUP BY card ORDER BY count(*) DESC,card DESC LIMIT 48)
+    ORDER BY c.importance DESC,c.days DESC,c.first_seen DESC LIMIT 24`,
+  );
   const lastRest = (id) =>
     db
       .prepare("SELECT start,until,boundary FROM last_rest WHERE owner=?")
@@ -205,7 +226,61 @@ export function characterMemory(
       for (const { owner } of repo.interrupted())
         void sleep(owner, undefined, true);
     },
-    experience: development.experience,
+    experience(id, text, event, save) {
+      const source = development.experience(id, text, event);
+      if (save != null && event?.actor !== "user") assign.run(source, save);
+    },
+    journal(id, save, from, to, subject, prefix) {
+      sync(id);
+      const state = development.status(id);
+      const clean = (v) => ({
+        ...v,
+        text: v.text.replace(/^共享世界 · .*? · .*? · /, ""),
+      });
+      const today = personal.all(id, save, prefix, from, to).map(clean);
+      const keys = terms(
+        subject +
+          " " +
+          today
+            .slice(0, 4)
+            .map((v) => v.text)
+            .join(" "),
+        32,
+      );
+      const score = (v) =>
+        keys.reduce((n, k) => n + Number(v.text.toLowerCase().includes(k)), 0);
+      const recalled = related
+        .all(id, save, prefix, 0, from, id, JSON.stringify(keys))
+        .map(clean)
+        .map((v) => ({ ...v, score: score(v) }))
+        .filter((v) => v.score)
+        .sort((a, b) => b.score - a.score || b.at - a.at)
+        .slice(0, 5);
+      const peers = new Set(today.map((v) => v.actor));
+      const brief = ({ text, at, actor, name, kind }) => ({
+        text: compact(text, 160),
+        at,
+        by: actor === id ? "我" : name,
+        kind,
+      });
+      return {
+        tendencies: state.traits
+          .filter((v) => v.at < to)
+          .slice(0, 6)
+          .map((v) => v.tendency),
+        relationships: state.relationships
+          .filter(
+            (v) => v.at < to && peers.has(v.target) && v.target !== "user",
+          )
+          .slice(0, 4)
+          .map(({ name, impression }) => ({ name, impression })),
+        witnessed: today
+          .filter((v) => v.actor !== id)
+          .reverse()
+          .map(brief),
+        recalled: recalled.map(brief),
+      };
+    },
     outlook: development.outlook,
     close(id) {
       wake(id);

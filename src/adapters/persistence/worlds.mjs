@@ -71,7 +71,145 @@ export function worldStore(db) {
       weather: "clear",
     };
   const shared = loadShared();
-  const saveShared = () => write.run(current.get().id, JSON.stringify(shared));
+  db.exec(`CREATE TABLE IF NOT EXISTS world_results(
+ id INTEGER PRIMARY KEY,save INTEGER NOT NULL REFERENCES world_saves(id) ON DELETE CASCADE,
+ actor TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,at INTEGER NOT NULL,kind TEXT NOT NULL,
+ title TEXT NOT NULL,room TEXT NOT NULL,detail TEXT);
+ CREATE INDEX IF NOT EXISTS results_by_member ON world_results(save,actor,id DESC);
+ CREATE INDEX IF NOT EXISTS deliveries_by_member ON world_results(save,actor,id DESC) WHERE kind='submit_item';
+ CREATE TABLE IF NOT EXISTS world_storage(
+ save INTEGER NOT NULL REFERENCES world_saves(id) ON DELETE CASCADE,
+ actor TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,body TEXT NOT NULL,
+ PRIMARY KEY(save,actor))`);
+  const insert = db.prepare(
+    "INSERT INTO world_results(save,actor,at,kind,title,room,detail) VALUES(?,?,?,?,?,?,?)",
+  );
+  const recent = db.prepare(
+    "SELECT at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND (kind<>'progress' OR ?<>'') AND instr(title,?)>0 ORDER BY id DESC LIMIT ?",
+  );
+  const itemHistory = db.prepare(
+    "SELECT at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND coalesce(json_extract(detail,'$.item.id'),json_extract(detail,'$.itemId'))=? ORDER BY id DESC LIMIT ?",
+  );
+  const deliveries = db.prepare(
+    "SELECT at,title FROM world_results WHERE save=? AND actor=? AND kind='submit_item' ORDER BY id DESC LIMIT 4",
+  );
+  const past = db.prepare(
+    "SELECT id,at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND id<? ORDER BY id DESC LIMIT 21",
+  );
+  function history(actor, before) {
+    const rows = past.all(
+      current.get().id,
+      actor,
+      before ?? Number.MAX_SAFE_INTEGER,
+    );
+    const records = rows.slice(0, 20).map(({ detail, ...entry }) => {
+      const data = JSON.parse(detail);
+      const v = data?.item;
+      return {
+        ...entry,
+        plan: data?.plan,
+        itemId: v?.id ?? data?.itemId,
+        item: v && {
+          id: v.id,
+          name: v.name,
+          version: v.version,
+          condition: v.condition,
+          stage: v.stage,
+          content: v.content,
+        },
+      };
+    });
+    return {
+      records,
+      before: rows.length > 20 ? records.at(-1).id : undefined,
+    };
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS public_events(
+    save INTEGER NOT NULL REFERENCES world_saves(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL, at INTEGER NOT NULL, actor TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,kind TEXT NOT NULL, text TEXT NOT NULL,
+    PRIMARY KEY(save,seq));
+    CREATE INDEX IF NOT EXISTS public_by_day ON public_events(save,at);
+    CREATE TABLE IF NOT EXISTS private_counts(
+      save INTEGER NOT NULL REFERENCES world_saves(id) ON DELETE CASCADE,
+      actor TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,day TEXT NOT NULL,
+      replies INTEGER NOT NULL,PRIMARY KEY(save,actor,day));
+    CREATE INDEX IF NOT EXISTS results_by_day ON world_results(save,at);`);
+  const savePublic = db.prepare(
+    "INSERT OR IGNORE INTO public_events(save,seq,at,actor,name,kind,text) VALUES(?,?,?,?,?,?,?)",
+  );
+  const pending = [];
+  function publish(row) {
+    pending.push({
+      stmt: savePublic,
+      args: [
+        row.saveId,
+        row.n,
+        row.at,
+        row.kind === "environment" ? null : row.actor,
+        row.name,
+        row.kind,
+        row.text,
+      ],
+    });
+  }
+  const storeAway = db.prepare(
+    "INSERT OR REPLACE INTO world_storage(save,actor,body) VALUES(?,?,?)",
+  );
+  const readAway = db.prepare(
+    "SELECT body FROM world_storage WHERE save=? AND actor=?",
+  );
+  const clearAway = db.prepare(
+    "DELETE FROM world_storage WHERE save=? AND actor=?",
+  );
+  function archive(actor, value) {
+    const args = [current.get().id, actor];
+    if (value) args.push(JSON.stringify(value));
+    pending.push({ stmt: value ? storeAway : clearAway, args });
+  }
+  const stored = (id) =>
+    JSON.parse(readAway.get(current.get().id, id)?.body ?? "null");
+  function recordResult(m, at, kind, title, detail) {
+    pending.push({
+      stmt: insert,
+      args: [
+        current.get().id,
+        m.id,
+        at,
+        kind,
+        title,
+        m.room,
+        detail ? JSON.stringify(detail) : null,
+      ],
+    });
+  }
+  function results(id, query = "", limit = 5, itemId) {
+    const save = current.get().id;
+    const rows = itemId
+      ? itemHistory.all(save, id, itemId, limit)
+      : recent.all(save, id, query, query, limit);
+    return rows.map(({ at, kind, title, detail }) => ({
+      at,
+      kind,
+      title,
+      ...JSON.parse(detail),
+    }));
+  }
+  function saveShared() {
+    const id = current.get().id;
+    const data = JSON.stringify(shared);
+    if (!pending.length) return write.run(id, data);
+    db.exec("SAVEPOINT save_actions");
+    try {
+      write.run(id, data);
+      for (const { stmt, args } of pending) stmt.run(...args);
+      db.exec("RELEASE save_actions");
+      pending.length = 0;
+    } catch (e) {
+      db.exec("ROLLBACK TO save_actions; RELEASE save_actions");
+      throw e;
+    }
+  }
   const installed = db.prepare(
     "select meta from market_assets where id=? and json_extract(meta,'$.type')='world'",
   );
@@ -205,10 +343,24 @@ export function worldStore(db) {
   }
   return {
     pack,
+    stories: () =>
+      db
+        .prepare(
+          "select meta from market_assets where json_extract(meta,'$.type')='story' and json_extract(meta,'$.worldId')=? order by id",
+        )
+        .all(current.get().worldId)
+        .map((r) => JSON.parse(r.meta)),
     flatState,
     shared,
     loadShared,
     saveShared,
+    recordResult,
+    publish,
+    archive,
+    stored,
+    history,
+    deliveries: (id) => deliveries.all(current.get().id, id),
+    results,
     syncDeviceZone,
     deviceZone: () => deviceZone ?? systemZone,
     context,

@@ -161,11 +161,12 @@ let frameTime = 0;
 let reflexAt = -10000,
   releaseAt = -Infinity;
 watch(
-  () => props.reaction,
+  () => props.reaction?.id,
   () => {
     reflexAt = frameTime;
     releaseAt = -Infinity;
   },
+  { immediate: true },
 );
 watch(
   () => props.release,
@@ -565,8 +566,8 @@ onMounted(async () => {
           (frameTime - releaseAt) / 1000,
         );
         if (moving) {
-          next.scowl = reaction.scowl;
-          next.frown = reaction.frown;
+          next.scowl = reaction.scowl || affect.irritation * 0.34;
+          next.frown = Math.max(reaction.frown, affect.irritation * 0.22);
           next.pitch += reaction.pitch - affect.sadness * 0.14;
           next.yaw += reaction.yaw;
           next.roll +=

@@ -12,6 +12,7 @@ import {
   flatHeight,
   type Model,
 } from "./assembly";
+import { reflexPose } from "../../../../../src/modules/avatar/motion/reflex.mjs";
 import { sampleObject } from "../../../../../src/modules/world/object-motion.mjs";
 import type { World } from "./environment";
 const props = defineProps<{
@@ -304,8 +305,21 @@ onMounted(async () => {
           : (props.world.stance ?? "");
       const wave = /挥手|招手|greet|cute|卖萌/.test(action),
         dance = /dance|跳舞/.test(action);
+      const impulse = props.world.shared?.impulse;
+      const reaction =
+        !hybrid && !sleeping && impulse
+          ? reflexPose(
+              impulse,
+              (props.world.clock.now +
+                now -
+                props.world.clock.received -
+                impulse.at) /
+                1000,
+            )
+          : null;
       const blink =
         sleeping ||
+        (reaction?.left ?? 1) < 0.5 ||
         t % 3.82 < 0.13 ||
         (/微笑|害羞|smile|wink/.test(action) && age < 1.2);
       const lift =
@@ -338,7 +352,10 @@ onMounted(async () => {
                       ? 1.65
                       : 0);
           }
-      avatar.rotation.z = dance ? 0.092 * Math.sin(6 * t) : 0;
+      avatar.rotation.z = dance
+        ? 0.092 * Math.sin(6 * t)
+        : (reaction?.roll ?? 0) * 0.09;
+      avatar.rotation.x = -(reaction?.pitch ?? 0) * 0.09;
       const aim = position(),
         dist = avatar.position.distanceTo(aim);
       const moving = !sleeping && dist > 0.012;
@@ -363,7 +380,7 @@ onMounted(async () => {
       if (motion) {
         avatar.position.fromArray(motion.position);
         avatar.position.y -= (data.model?.pivots?.legR ?? 0.46) * motion.sit;
-        avatar.rotation.y = motion.yaw;
+        avatar.rotation.y = motion.yaw + (reaction?.yaw ?? 0) * 0.23;
       } else if (stride)
         avatar.position.lerp(aim, Math.min(1, (dt * 1.27) / dist));
       if (hybrid) {
@@ -401,7 +418,15 @@ onMounted(async () => {
         if (key === "room:foam") bone.position.x = Math.sin(t * 1.57) * 0.049;
         if (!key.startsWith("body:")) continue;
         if (part === "mouth")
-          bone.scale.y = Math.max(0.01, sleeping ? 0 : props.lip * 1.35);
+          bone.scale.y = Math.max(
+            0.01,
+            sleeping
+              ? 0
+              : Math.max(
+                  props.lip * 1.35,
+                  (reaction?.smile ?? 0) * 0.6 + (reaction?.open ?? 0),
+                ),
+          );
         if (part === "eyes" || part === "closed")
           bone.visible = (part === "closed") === !!blink;
         if (part.startsWith("leg"))
@@ -460,6 +485,7 @@ onMounted(async () => {
         props.world.clock.now + Math.max(0, now - props.world.clock.received),
         props.dark || !!sleeping,
         props.quiet,
+        props.world.shared?.notices,
       );
       cam.updateProjectionMatrix();
       if (props.playingBoard && el.clientWidth > 600) {

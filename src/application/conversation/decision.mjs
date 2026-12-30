@@ -172,7 +172,7 @@ export function parseTurn(turn, skills, report = () => {}) {
       calls = calls.filter((s) => s.name !== "speak" || s === speech[0]);
       repairs.push("speech_sequence");
     }
-    const [first, ...rest] = new Set(lines);
+    const [first, ...rest] = lines;
     speech[0].text = first;
     delete speech[0].lines;
     turn.followups = rest;

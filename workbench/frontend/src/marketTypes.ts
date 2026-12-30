@@ -8,6 +8,7 @@ export const types = {
   accessory: "配饰",
   collection: "整合包",
   world: "世界",
+  story: "故事",
   scene: "场景",
 };
 export type Kind = keyof typeof types;

@@ -11,9 +11,17 @@ export type Member = {
     plans: {
       id: number;
       goal: string;
+      progress?: string;
+      nextStep?: string;
       state: "active" | "later" | "paused";
       due?: boolean;
       revisitMinutes?: number;
+    }[];
+    closed?: {
+      id: number;
+      goal: string;
+      state: "done" | "drop";
+      progress?: string;
     }[];
     typicalAroundNow: { activity: string; around: string; days: number }[];
     activity?: { name: string; started: boolean; remainingMinutes: number };
@@ -26,7 +34,17 @@ export type Member = {
   name: string;
   room: string;
   bag: string[];
+  inventory: {
+    remaining?: number;
+    id: string;
+    name: string;
+    stage?: "draft" | "ready";
+    condition?: string;
+  }[];
   gesture?: { id: string; at: number };
+  impulse?: import("../../../../../src/modules/behavior/affect.mjs").Reflex & {
+    at: number;
+  };
   state: ObjectState;
   trip?: { path: ObjectState; target: string };
   busy: boolean;
@@ -39,6 +57,26 @@ export type Member = {
   stations: string[];
 };
 export type Town = import("./environment").Environment & {
+  narrative: {
+    mode: "free" | "story" | "auto";
+    intensity: "gentle" | "normal" | "busy";
+    id?: string;
+    name?: string;
+    day?: number;
+    days?: number;
+    version?: string;
+    finished?: boolean;
+    busy: boolean;
+    error?: string;
+    options: {
+      id: string;
+      name: string;
+      description: string;
+      version: string;
+    }[];
+    active: import("./environment").WorldNotice[];
+    history: { at: number; room: string; fact: string }[];
+  };
   roomValues: Record<string, ObjectState["values"]>;
   lightsOff: Record<string, boolean>;
   universe: {
@@ -88,6 +126,7 @@ export type Town = import("./environment").Environment & {
     solid: boolean;
     form: string;
     voice: boolean;
+    affect?: import("../../../../../src/modules/behavior/affect.mjs").Affect;
     look?: import("./environment").World;
     selected?: { id: string; entry: string; name: string } | null;
     wearing?: string;

@@ -31,12 +31,15 @@ import {
 import MarketDialog from "../../MarketDialog.vue";
 import type { Kind } from "../../marketTypes";
 import { useVoice } from "./voice";
+import PublicationButton from "./PublicationButton.vue";
 import ActivityTablet from "./Tablet.vue";
 import CardTable from "./CardTable.vue";
 import TownStage from "./TownStage.vue";
+import ActionHistory from "./ActionHistory.vue";
 import LifeStatus from "./LifeStatus.vue";
 import { chatLocation, type Town } from "./community";
 import { deviceZone } from "./environment";
+import StorySettings from "./StorySettings.vue";
 import WorldEnvironment from "./WorldEnvironment.vue";
 const broadcast = ref(true),
   players = ref<string[]>([]),
@@ -163,6 +166,17 @@ const subtitle = computed(() => {
     );
   return e ? lineName(e) + "　" + e.text : "";
 });
+const bulletin = computed(() =>
+  town.value?.narrative.active
+    .slice()
+    .reverse()
+    .find(
+      (e) =>
+        e.scope === "world" ||
+        e.room ===
+          (mode.value === "跟随居民" ? me.value?.room : district.value),
+    ),
+);
 const viewName = computed(() => interior.value?.name ?? town.value?.map.title);
 const worldTime = computed(() => {
   const time = town.value?.time;
@@ -550,6 +564,17 @@ onBeforeUnmount(() => {
         <component :is="sound ? Volume2 : VolumeX" :size="17" />
       </button>
     </div>
+    <details
+      class="bulletin"
+      v-if="bulletin && !panel && !town?.table"
+      :key="bulletin.until"
+    >
+      <summary>
+        {{ bulletin.scope === "world" ? "小镇公告" : "附近动态" }} ·
+        {{ bulletin.fact }}
+      </summary>
+      <p>{{ bulletin.fact }}</p>
+    </details>
     <CardTable
       v-if="town?.table"
       v-show="!minimized"
@@ -691,6 +716,7 @@ onBeforeUnmount(() => {
             <component :is="tab.icon" :size="17" />{{ tab.label
             }}<ChevronRight class="end" :size="15" />
           </button>
+          <PublicationButton :save="town.universe.current.saveId" />
           <button
             class="accent"
             :disabled="pending || (!town.running && (!me || !town.ready))"
@@ -714,6 +740,12 @@ onBeforeUnmount(() => {
           <small v-for="rule in town.universe.current.rules" :key="rule">{{
             rule
           }}</small>
+          <StorySettings
+            :town="town"
+            :pending="pending"
+            @apply="request"
+            @browse="market?.open(['story'])"
+          />
           <WorldEnvironment :world="town" @changed="request()" />
           <label
             >切换存档
@@ -941,6 +973,16 @@ onBeforeUnmount(() => {
                     : undefined
                 "
               />
+              <PublicationButton
+                :actor="me.id"
+                :save="town.universe.current.saveId"
+              />
+              <ActionHistory
+                :key="town.universe.current.saveId + me.id"
+                :actor="me.id"
+                :save="town.universe.current.saveId"
+                :zone="town.time.zone"
+              />
               <label
                 v-if="
                   town.contacts.find((c) => c.id === me?.id)?.solid &&
@@ -1067,12 +1109,28 @@ onBeforeUnmount(() => {
             <p>
               同场 · {{ nearby.map((a) => a.name).join("、") || "只有自己" }}
             </p>
-            <div v-for="(item, i) in me.bag" :key="i" class="actions">
-              {{ item
-              }}<button
+            <div v-for="item in me.inventory" :key="item.id" class="actions">
+              <span
+                >{{ item.name
+                }}<small v-if="item.remaining != null">
+                  · 剩余 {{ Math.round(item.remaining * 10000) / 100 }}%</small
+                ><small v-if="item.stage">
+                  · {{ item.stage === "ready" ? "已完成" : "制作中" }}</small
+                ><small v-if="item.condition"
+                  >　{{ item.condition }}</small
+                ></span
+              >
+              <button
                 v-for="a in nearby"
                 :key="a.id"
-                @click="request({ op: 'give', item, target: a.id })"
+                @click="
+                  request({
+                    op: 'give',
+                    item: item.name,
+                    itemId: item.id,
+                    target: a.id,
+                  })
+                "
               >
                 送给{{ a.name }}
               </button>
@@ -1182,6 +1240,34 @@ form,
 }
 .hud i.on {
   background: #8de1bb;
+}
+.bulletin {
+  position: absolute;
+  z-index: 2;
+  top: 72px;
+  left: 14px;
+  max-width: min(320px, calc(100% - 28px));
+  background: #14162ae8;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 8px 13px;
+  font-size: 13px;
+}
+.bulletin summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--accent);
+}
+.bulletin p {
+  margin: 8px 0 2px;
+  line-height: 1.65;
+}
+@media (max-width: 700px) {
+  .bulletin {
+    top: 116px;
+  }
 }
 .veil {
   z-index: 4;

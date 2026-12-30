@@ -3,8 +3,8 @@ import { bool, int, oneOf, str, tool } from "../../adapters/models/tools.mjs";
 
 export const findItem = tool(
   "find_item",
-  "按物品短名称 query 查找随身、台面、店铺或制作来源。平时只展示近期物品。确实打算取得且愿意在缺货时申请制作或进货，才填 request=true。结果中的 op 是完整行动，选中后先走去对应地点，再取物或开始制作，等完成才会入包。拒绝时可换方案或放弃。",
-  { query: str, request: bool },
+  "按物品名称 query 查找物品状态、随身、台面、店铺或制作来源和个人行动回执。可用 itemId 只查看指定的一件，查询编号不会补货。平时只展示近期物品。确实打算取得且愿意在缺货时申请制作或进货，才填 request=true。结果中的 op 是完整行动，选中后先走去对应地点，再取物或开始制作，等完成才会入包。拒绝时可换方案或放弃。",
+  { query: str, itemId: str, request: bool },
   ["query"],
 );
 
@@ -34,7 +34,7 @@ export function visibleObjects(objects, focus, query = "", current) {
     if (
       focus &&
       ((o.offer && key(o.offer).includes(focus)) ||
-        o.placed?.some((v) => key(v.name).includes(focus)))
+        o.placed?.some((v) => key(v.name).includes(focus) || v.id === focus))
     )
       return 4;
     if (
@@ -62,8 +62,12 @@ export function visibleObjects(objects, focus, query = "", current) {
             placed: o.placed
               .toSorted(
                 (a, b) =>
-                  Number(!!focus && key(b.name).includes(focus)) -
-                  Number(!!focus && key(a.name).includes(focus)),
+                  Number(
+                    !!focus && (key(b.name).includes(focus) || b.id === focus),
+                  ) -
+                  Number(
+                    !!focus && (key(a.name).includes(focus) || a.id === focus),
+                  ),
               )
               .slice(0, 4),
           }
@@ -95,8 +99,12 @@ export function supplies({
     function add(item, kind, location = {}) {
       candidates.push({ item, kind, category: portion(item), ...location });
     }
-    for (const item of new Set(m.bag))
-      add(item, "bag", { category: m.provisions?.[item] ?? portion(item) });
+    for (const item of m.bag)
+      add(item.name, "bag", {
+        itemId: item.id,
+        category: item.kind,
+        stage: item.stage,
+      });
     if (m.activity?.product)
       add(m.activity.product, "in_progress", { title: m.activity.title });
     for (const room of rooms()) {
@@ -109,7 +117,13 @@ export function supplies({
         const location = { ...place, target: o.uid, at: o.name };
         if (!blocked.has("take_item") && !blocked.has("use"))
           for (const v of stock?.placed ?? [])
-            add(v.name, "take_item", { ...location, category: v.kind });
+            add(v.name, "take_item", {
+              ...location,
+              content: v.placedBy === m.id ? v.content : undefined,
+              stage: v.stage,
+              itemId: v.id,
+              category: v.kind,
+            });
         if (
           o.offer &&
           !blocked.has("collect") &&
@@ -282,7 +296,7 @@ export function supplies({
       target: "obtain:" + crypto.randomUUID(),
     };
   }
-  async function search(id, { query, request }, signal) {
+  async function search(id, { query, request, itemId }, signal) {
     const m = lookup(id),
       item = typeof query === "string" ? query.trim() : "";
     if (!m || m.trip) return { error: "抵达后再查看物品。" };
@@ -300,20 +314,36 @@ export function supplies({
     )
       return { error: "请给出单个物品短名称。" };
     const q = key(item);
-    m.itemFocus = q;
-    const owned = m.bag.find((v) => key(v) === q);
-    if (owned)
+    if (
+      itemId != null &&
+      (typeof itemId !== "string" || !/^i[1-9][0-9]*$/.test(itemId))
+    )
+      return { error: "物品编号无效。" };
+    m.itemFocus = itemId ?? q;
+    const owned = m.bag.filter((v) =>
+      itemId ? v.id === itemId : key(v.name) === q,
+    );
+    if (owned.length)
       return {
         exact: true,
-        found: [
-          {
-            item: owned,
+        found: owned
+          .slice(-5)
+          .map(({ name, id, kind, content, stage, condition, remaining }) => ({
+            item: name,
+            itemId: id,
             kind: "bag",
-            category: m.provisions?.[owned] ?? portion(owned),
-          },
-        ],
+            category: kind,
+            remaining,
+            content,
+            stage,
+            condition,
+          })),
       };
     const { candidates, providers } = catalog(m);
+    if (itemId) {
+      const found = candidates.filter((v) => v.itemId === itemId);
+      return { exact: found.length > 0, found };
+    }
     const result = matches(candidates, q);
     if (result.exact || groups.has(q)) return result;
     const policy = ruleset();
@@ -379,6 +409,7 @@ export function supplies({
     const m = lookup(id);
     const result = await search(id, call, signal);
     if (!m || lookup(id) !== m || result.error) return result;
+    result.results = worlds.results(id, call.query.trim(), 4, call.itemId);
     const seen = new Set();
     m.itemRoutes = [];
     for (const row of result.found ?? []) {

@@ -1,3 +1,4 @@
+import { perceive } from "../../src/modules/behavior/affect.mjs";
 import { lifeExtensions } from "../../src/modules/workshop/life.mjs";
 import { townLayout, buildTown } from "../../src/modules/world/town.mjs";
 import { serveAudio } from "./audio.mjs";
@@ -82,7 +83,22 @@ export function communityApi({
           { social },
         )
         .flatMap((r) => r.senses ?? []),
-    remember: memory.experience,
+    remember: (id, text, event) =>
+      memory.experience(id, text, event, worlds.current().id),
+    character: (id) => JSON.parse(store.read(id)),
+    onPublic(row) {
+      if (
+        workshop
+          .available()
+          .some(
+            (m) => m.entry === "publication" && m.sections.includes(row.kind),
+          )
+      )
+        worlds.publish(row);
+    },
+    onImpression(id, sensation, at) {
+      store.saveAffect(id, perceive(store.affect(id), null, at, sensation));
+    },
     tableModules: () => workshop.available(),
     extensions: (id) =>
       workshop
@@ -117,6 +133,7 @@ export function communityApi({
       eligible: worlds.member(space.get(id)?.family),
       joinIssue: town.joinIssue(id),
       ...view,
+      affect: store.affect(id),
       voice: !!voices.client({ id }),
       model: model.get(id),
       selected: studio.store.current(id),
@@ -149,6 +166,23 @@ export function communityApi({
     }
     try {
       if (req.method === "GET") {
+        if (url.searchParams.has("records")) {
+          const actor = url.searchParams.get("records");
+          if (
+            Number(url.searchParams.get("save")) !== worlds.current().id ||
+            !worlds.shared.members.some((m) => m.id === actor)
+          )
+            return send({}, 404);
+          const before = url.searchParams.get("before");
+          if (
+            before !== null &&
+            (!Number.isSafeInteger(Number(before)) || Number(before) < 1)
+          )
+            return send({}, 400);
+          return send(
+            worlds.history(actor, before === null ? undefined : Number(before)),
+          );
+        }
         if (url.searchParams.has("cities"))
           return send(await world.searchCities(url.searchParams.get("cities")));
         if (req.url === "/api/community")

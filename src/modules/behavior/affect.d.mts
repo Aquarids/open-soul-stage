@@ -3,6 +3,13 @@ export type Affect = {
   warmth: number;
   energy: number;
   tension: number;
+  irritation: number;
+  familiarity: number;
+  novelty: number;
+  weariness: number;
+  anticipation: number;
+  engagement: number;
+  drift: number;
   sadness: number;
 };
 export function settle(state?: Affect, at?: number): Affect;
@@ -22,6 +29,18 @@ export type Reflex = {
     | "surprised";
   strength: number;
   emotion: string;
+  attention?: "stay" | "drift" | "drawn" | "neutral";
 };
-export function perceive(state: Affect, impulse: Reflex, at?: number): Affect;
+export function perceive(
+  state: Affect | undefined,
+  impulse: Reflex | null,
+  at?: number,
+  sensation?: {
+    familiarity: number;
+    weariness: number;
+    affinity?: number;
+    saturation?: number;
+    contrast?: number;
+  },
+): Affect;
 export function feeling(state: Affect): string;

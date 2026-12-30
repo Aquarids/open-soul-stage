@@ -115,6 +115,13 @@ export type Prop = {
   rate: number;
   on: boolean;
 };
+export type WorldNotice = {
+  fact: string;
+  room: string;
+  scope: "world" | "local";
+  until: number;
+  effect?: "fireworks" | "fireflies" | "petals";
+};
 export type World = {
   saveId: number;
   lightsOff?: boolean;
@@ -127,13 +134,15 @@ export type World = {
   selected?: { id: string; entry: string; name: string } | null;
   companions?: (Pick<
     import("./community").Member,
-    "id" | "name" | "room" | "state" | "gesture" | "asleep"
+    "id" | "name" | "room" | "state" | "gesture" | "impulse" | "asleep"
   > & { contact: import("./community").Town["contacts"][number] })[];
   outings?: { id: string; name: string }[];
 
   shared?: {
+    notices?: WorldNotice[];
     atHome?: boolean;
     gesture?: { id: string; at: number; private?: boolean };
+    impulse?: import("./community").Member["impulse"];
     room: string;
     nearby: string[];
     travelTo?: string;

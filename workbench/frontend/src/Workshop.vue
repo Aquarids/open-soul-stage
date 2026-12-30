@@ -18,6 +18,7 @@ import {
   UserRound,
   MapPin,
   Globe2,
+  BookOpen,
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-vue-next";
@@ -176,6 +177,7 @@ const assetIcons = {
   accessory: Boxes,
   collection: Download,
   world: Globe2,
+  story: BookOpen,
   scene: MapPin,
 };
 const outfitSource = ref("");
@@ -469,16 +471,24 @@ function actionFor(item: Listing) {
   return !diff ? "已安装" : diff > 0 ? "更新" : "本地版本较新";
 }
 function packageSize(item: Listing) {
-  const deps = Object.keys(item.requires ?? {});
-  const bytes = state.value.catalog.items.reduce(
-    (sum, row) => (deps.includes(row.id) ? sum + (row.size ?? 0) : sum),
-    item.size ?? 0,
-  );
+  const seen = new Set<string>();
+  const byId = new Map(state.value.catalog.items.map((row) => [row.id, row]));
+  function size(row: Listing): number {
+    if (seen.has(row.id)) return 0;
+    seen.add(row.id);
+    let bytes = row.size ?? 0;
+    for (const id of Object.keys(row.requires ?? {})) {
+      const dependency = byId.get(id);
+      if (dependency) bytes += size(dependency);
+    }
+    return bytes;
+  }
+  const bytes = size(item);
   const text =
     bytes >= 1048576
       ? (bytes / 1048576).toFixed(1) + " MB"
       : Math.ceil(bytes / 1024) + " KB";
-  return deps.length ? "含依赖 " + text : text;
+  return seen.size > 1 ? "含依赖 " + text : text;
 }
 function assetAction(id: string, mode: "use" | "remove") {
   return run(async () => {
@@ -487,10 +497,9 @@ function assetAction(id: string, mode: "use" | "remove") {
       const result = await api(
         {
           id,
-          owner:
-            category.value === "scene" || category.value === "world"
-              ? undefined
-              : owner.value,
+          owner: ["scene", "world", "story"].includes(category.value)
+            ? undefined
+            : owner.value,
           remove: mode === "remove",
         },
         "/assets",
@@ -600,6 +609,7 @@ async function pick() {
       }
       const asset = [
         "world",
+        "story",
         "scene",
         "character",
         "skin",
@@ -630,11 +640,13 @@ async function pick() {
     ) {
       return run(async () => {
         let last;
-        for (const part of files.sort(
-          (a, b) =>
-            Number(a.name.endsWith(".world.soulstage")) -
-            Number(b.name.endsWith(".world.soulstage")),
-        )) {
+        const order = (file: File) =>
+          file.name.endsWith(".story.soulstage")
+            ? 2
+            : file.name.endsWith(".world.soulstage")
+              ? 1
+              : 0;
+        for (const part of files.sort((a, b) => order(a) - order(b))) {
           note.value = "正在安装 " + part.name;
           const response = await fetch("/api/workshop/upload", {
             method: "POST",
@@ -749,7 +761,7 @@ async function importListing(item: Listing) {
       } else if (
         online.value &&
         (["安装", "更新"].includes(actionFor(item)) ||
-          ["world", "collection"].includes(item.type))
+          ["world", "story", "collection"].includes(item.type))
       ) {
         await api({ ...request, install: true }, "/assets");
       }
@@ -767,9 +779,11 @@ async function importListing(item: Listing) {
         "」" +
         (toCloset
           ? "到衣橱。"
-          : item.type === "world"
-            ? "及配套场景，当前存档已保留。"
-            : "。");
+          : item.type === "story"
+            ? "及所需世界和场景。在世界设置中选择故事。"
+            : item.type === "world"
+              ? "及配套场景，当前存档已保留。"
+              : "。");
       emit("changed", item.id, item.type);
     } catch (e) {
       note.value = "";
@@ -1045,6 +1059,9 @@ onMounted(() =>
             <small v-if="row.author">{{ row.author }}</small>
             <small v-if="row.size">{{ packageSize(row) }}</small>
             <p>{{ row.description }}</p>
+            <small v-if="row.type === 'story'"
+              >安装时补齐世界和场景，进度按存档保存。</small
+            >
             <small v-if="row.type === 'collection'"
               >一键安装整合包所需的角色、皮肤、服装和配饰。</small
             >
@@ -1090,13 +1107,13 @@ onMounted(() =>
             :disabled="
               busy ||
               actionFor(row) === '本地版本较新' ||
-              (!['collection', 'world'].includes(row.type) &&
+              (!['collection', 'world', 'story'].includes(row.type) &&
                 actionFor(row) === '已安装')
             "
             @click="importListing(row)"
           >
             {{
-              ["collection", "world"].includes(row.type) &&
+              ["collection", "world", "story"].includes(row.type) &&
               actionFor(row) !== "本地版本较新"
                 ? actionFor(row) === "已安装"
                   ? "同步依赖"
@@ -1144,10 +1161,15 @@ onMounted(() =>
         category === 'character' ||
         category === 'skin' ||
         category === 'world' ||
+        category === 'story' ||
         category === 'scene' ||
         wardrobeType(category)
       "
     >
+      <p v-if="category === 'story'">
+        在对应世界的「世界设置 →
+        故事演绎」中开始。安装或更新不会改动正在进行的故事。
+      </p>
       <template v-if="category === 'world'">
         <p>
           世界包定义世界观、规则和地图。在线安装自动补齐配套场景，本地可同时选择世界包和场景文件。存档保存在本机。
@@ -1274,7 +1296,9 @@ onMounted(() =>
               <p>{{ a.world?.setting }}</p>
               <p v-for="rule in a.world?.rules" :key="rule">{{ rule }}</p>
               <div
-                v-for="scene in state.assets.filter((p) => p.worldId === a.id)"
+                v-for="scene in state.assets.filter(
+                  (p) => p.type === 'scene' && p.worldId === a.id,
+                )"
                 :key="scene.id"
               >
                 {{ scene.name }} · {{ scene.worlds?.[0]?.toUpperCase() }}
@@ -1293,10 +1317,10 @@ onMounted(() =>
         </button>
         <div v-else class="actions">
           <RouterLink
-            v-if="a.type === 'world'"
+            v-if="a.type === 'world' || a.type === 'story'"
             class="btn"
             to="/world?panel=settings"
-            >管理存档</RouterLink
+            >{{ a.type === "story" ? "故事演绎" : "管理存档" }}</RouterLink
           >
           <template v-if="wardrobeType(category)">
             <select
@@ -1556,7 +1580,11 @@ onMounted(() =>
               {{ item.enabled ? "停用" : "启用" }}
             </button>
             <button
-              v-if="!['activity', 'asset', 'display'].includes(item.entry)"
+              v-if="
+                !['activity', 'asset', 'display', 'publication'].includes(
+                  item.entry,
+                )
+              "
               class="btn"
               :disabled="busy"
               @click="configure(item.id)"

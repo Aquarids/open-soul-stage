@@ -9,6 +9,7 @@ export function checkpointApi(growth) {
       ...state,
       capabilities: capabilityList(state.versions),
       initializationSource: growth.initializationSource(),
+      narrativeSource: growth.narrativeSource(),
       versions: state.versions.filter(
         (v) => !["skill", "workflow"].includes(v.kind),
       ),
@@ -56,7 +57,9 @@ export function checkpointApi(growth) {
         return send(200, growth.install(decompressCheckpoint(bytes)));
       const input = JSON.parse(bytes.toString());
       if (Object.hasOwn(input, "reviseInitialization"))
-        await growth.reviseInitialization(input.reviseInitialization);
+        await growth.reviseCore("initialization", input.reviseInitialization);
+      else if (Object.hasOwn(input, "reviseNarrative"))
+        await growth.reviseCore("narrative", input.reviseNarrative);
       else if (Object.hasOwn(input, "switchTo"))
         growth.switchTo(input.switchTo);
       else if (input.rollback) growth.rollback(input.rollback);

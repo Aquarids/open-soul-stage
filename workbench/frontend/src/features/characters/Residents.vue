@@ -11,11 +11,12 @@ import {
 } from "./assembly";
 import type { Town, Member } from "./community";
 import * as T from "three";
+import { reflexPose } from "../../../../../src/modules/avatar/motion/reflex.mjs";
 import { sampleObject } from "../../../../../src/modules/world/object-motion.mjs";
 const props = defineProps<{
   members: Pick<
     Member,
-    "id" | "name" | "room" | "state" | "gesture" | "asleep" | "trip"
+    "id" | "name" | "room" | "state" | "gesture" | "impulse" | "asleep" | "trip"
   >[];
   contacts: Town["contacts"];
   speaker?: string;
@@ -211,6 +212,10 @@ function attach(
       label.position.copy(body.position);
       label.position.y += entry.flat ? flatHeight + 0.34 : 2.12;
       label.material.opacity = m.id === props.focus ? 1 : 0.78;
+      const impulse =
+        m.impulse && !entry.flat && !m.asleep
+          ? reflexPose(m.impulse, (ms - m.impulse.at) / 1000)
+          : null;
       const gesture = m.gesture && ms - m.gesture.at < 2350 ? m.gesture : null;
       if (gesture && players.has(m.id) && performed.get(m.id) !== gesture.at) {
         players.get(m.id)?.perform(gesture.id);
@@ -222,7 +227,13 @@ function attach(
       if (gesture?.id === "jump" && !entry.flat)
         body.position.y += amount * 0.39;
       body.rotation.z =
-        !entry.flat && gesture?.id === "cute" ? 0.09 * amount : 0;
+        !entry.flat && gesture?.id === "cute"
+          ? 0.09 * amount
+          : (impulse?.roll ?? 0) * 0.09;
+      if (impulse) {
+        body.rotation.x = -impulse.pitch * 0.09;
+        body.rotation.y += impulse.yaw * 0.23;
+      }
       const swing = sample.moving ? Math.sin(time * 9) * 0.47 : 0;
       for (const [key, bone] of Object.entries(bones)) {
         const part = key.slice(5),
@@ -239,12 +250,14 @@ function attach(
             0.38 * sample.sit +
             0.07 * Math.sin(time * 2);
         if (part === "closed" || part === "eyes")
-          bone.visible = (part === "closed") === (m.asleep || time % 4 < 0.16);
+          bone.visible =
+            (part === "closed") ===
+            (m.asleep || time % 4 < 0.16 || (impulse?.left ?? 1) < 0.5);
         if (part === "mouth")
           bone.scale.y =
             props.speaker === m.id
               ? Math.max(0.15, (props.lip ?? 0) * 1.22)
-              : 0.18;
+              : 0.18 + (impulse?.smile ?? 0) * 0.6 + (impulse?.open ?? 0);
       }
       if (!entry.flat && gesture) {
         if (
@@ -303,6 +316,8 @@ defineExpose({ attach });
       :scene-wind="wind"
       :asleep="members.find((m) => m.id === a.id)?.asleep"
       :world="a.look"
+      :affect="a.affect"
+      :reaction="members.find((m) => m.id === a.id)?.impulse"
       :world-url="'/api/profiles/' + a.id + '/world'"
       :url="outfitPath(a.id, a.selected) || modelPath(a.id, a.model!)"
       :spatial-heading="heading(a.id)"

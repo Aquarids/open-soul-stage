@@ -6,6 +6,7 @@ import {
 
 const resources = [
   "world",
+  "story",
   "scene",
   "character",
   "skin",
@@ -31,17 +32,27 @@ export async function installResource(
     report?.(item, "skipped", "已保留本地更高版本");
     return { message: "已保留本地更高版本。" };
   }
-  if (item.type === "world" || item.type === "collection") {
+  if (["story", "world", "collection"].includes(item.type)) {
+    if (
+      !item.requires ||
+      (item.type === "story" && !item.requires[item.worldId])
+    )
+      throw Error("资源缺少必要依赖。");
     const { items } = source.read();
     for (const [id, min] of Object.entries(item.requires)) {
       const dep = items.find((v) => v.id === id);
       if (
         !dep ||
         (report && !isOfficial(dep)) ||
-        (item.type === "world"
-          ? dep.type !== "scene" || dep.worldId !== item.id
-          : !["character", "outfit", "accessory", "skin"].includes(dep.type) ||
-            dep.characterId !== item.characterId) ||
+        (item.type === "story"
+          ? id === item.worldId
+            ? dep.type !== "world"
+            : dep.type !== "scene" || dep.worldId !== item.worldId
+          : item.type === "world"
+            ? dep.type !== "scene" || dep.worldId !== item.id
+            : !["character", "outfit", "accessory", "skin"].includes(
+                dep.type,
+              ) || dep.characterId !== item.characterId) ||
         compareVersions(dep.version, min) < 0
       )
         throw Error("缺少匹配的依赖 " + id);

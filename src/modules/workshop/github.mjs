@@ -136,7 +136,8 @@ export function githubCatalog(db, fetcher = fetch) {
         if (
           !validId(id) ||
           !packageTypeMatches(id, type) ||
-          (type === "scene" && !packageTypeMatches(row.worldId, "world")) ||
+          (["scene", "story"].includes(type) &&
+            !packageTypeMatches(row.worldId, "world")) ||
           !validVersion(version) ||
           typeof name !== "string" ||
           !name.trim() ||
@@ -146,6 +147,7 @@ export function githubCatalog(db, fetcher = fetch) {
             "asset",
             "scene",
             "world",
+            "story",
             "character",
             "skin",
             "outfit",
@@ -210,9 +212,10 @@ export function githubCatalog(db, fetcher = fetch) {
           "skin",
           "scene",
           "world",
+          "story",
         ].includes(item.type)
       )
-        throw Error("请选择世界、角色或场景。");
+        throw Error("请选择世界、故事、角色或场景。");
       async function* parts() {
         for (const path of [item.path].flat()) {
           yield* await fetchFile(fetcher, source, path, 180000);

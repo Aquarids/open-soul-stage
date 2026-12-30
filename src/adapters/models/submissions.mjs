@@ -40,9 +40,15 @@ const menu = array(
 import { reflectionSpec } from "../../modules/memory/reflection.mjs";
 const specs = {
   reflect_experience: reflectionSpec,
+  write_diary: [{ title: str, paragraphs: strings }, ["title", "paragraphs"]],
+  write_newspaper: [
+    { title: str, paragraphs: strings },
+    ["title", "paragraphs"],
+  ],
   check_connection: [{ ok: bool }, ["ok"]],
   react: [
     {
+      attention: oneOf("stay", "drift", "drawn", "neutral"),
       gesture: oneOf("none", "nod", "tilt", "recoil", "avert", "shake"),
       face: oneOf(
         "none",
@@ -56,7 +62,18 @@ const specs = {
         "laugh",
         "surprised",
       ),
-      emotion: oneOf("neutral", "warmth", "energy", "tension", "sadness"),
+      emotion: oneOf(
+        "neutral",
+        "warmth",
+        "energy",
+        "tension",
+        "sadness",
+        "irritation",
+        "familiarity",
+        "novelty",
+        "weariness",
+        "anticipation",
+      ),
       strength: num,
       bubble: str,
     },

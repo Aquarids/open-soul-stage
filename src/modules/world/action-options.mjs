@@ -1,5 +1,6 @@
+import { workOptions } from "./work.mjs";
 export function actionOptions(here, current, active, self) {
-  const choices = new Map();
+  const choices = workOptions(here.work);
   const blocked = new Set(here.realm.blockedActions);
   function option(key, action) {
     let id = key;
@@ -9,15 +10,25 @@ export function actionOptions(here, current, active, self) {
   }
   for (const row of here.sources ?? [])
     option(row.op, { op: "acquire", target: row.op });
-  const stock = [...new Set(here.bag)];
+  const stock = here.work.items.filter((v) => v.location === "bag");
+  function itemOption(prefix, collection, item, action) {
+    const duplicate = collection.some(
+      (v) => v.name === item.name && v.id !== item.id,
+    );
+    const label = duplicate ? item.name + "#" + item.id : item.name;
+    return option(prefix + label, {
+      ...action,
+      item: item.name,
+      itemId: item.id,
+    });
+  }
   if (self && stock.length && !blocked.has("give")) {
     for (const peer of here.residents) {
       if (peer.id !== self && peer.nearby && !peer.asleep)
         peer.gifts = stock.map((item) =>
-          option("give:" + peer.name + ":" + item, {
+          itemOption("give:" + peer.name + ":", stock, item, {
             op: "give",
             target: peer.id,
-            item,
             to: peer.id,
           }),
         );
@@ -38,21 +49,19 @@ export function actionOptions(here, current, active, self) {
         }),
       );
     if (o.canPlace)
-      for (const item of new Set(here.bag))
+      for (const item of stock)
         actions.push(
-          option("place:" + o.uid + ":" + item, {
+          itemOption("place:" + o.uid + ":", stock, item, {
             op: "place_item",
             target: o.uid,
-            item,
           }),
         );
     if (o.canTake)
-      for (const item of new Set(o.placed.map((v) => v.name)))
+      for (const item of o.placed)
         actions.push(
-          option("take:" + o.uid + ":" + item, {
+          itemOption("take:" + o.uid + ":", o.placed, item, {
             op: "take_item",
             target: o.uid,
-            item,
           }),
         );
     return {
@@ -83,8 +92,8 @@ export function actionOptions(here, current, active, self) {
     }));
   here.edibles = blocked.has("consume")
     ? []
-    : [...new Set(here.edibles)].map((item) =>
-        option("consume:" + item, { op: "consume", item }),
-      );
+    : stock
+        .filter((v) => here.edibles.includes(v.name))
+        .map((item) => itemOption("consume:", stock, item, { op: "consume" }));
   return choices;
 }

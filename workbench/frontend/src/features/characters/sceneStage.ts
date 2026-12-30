@@ -5,7 +5,8 @@ import { assemble, sightLine, type Model } from "./assembly";
 import { sceneLight } from "./sceneLight";
 import { sceneFixtures } from "./fixtures";
 import { tabletop } from "./tabletop";
-import type { Environment } from "./environment";
+import { storyEffects } from "./storyEffects";
+import type { Environment, WorldNotice } from "./environment";
 import { cloudBank } from "./clouds";
 import { rainSound } from "./rain";
 import { daylight } from "../../../../../src/modules/world/daylight.mjs";
@@ -133,6 +134,7 @@ export function sceneStage(
     minute = "";
   const lightning = new T.HemisphereLight(0xe2eeff, 0x91a6cd, 0);
   scene.add(lightning);
+  const narrative = storyEffects(scene, model);
   function atmosphere(
     world: Environment,
     anchor: T.Vector3,
@@ -140,7 +142,9 @@ export function sceneStage(
     ms: number,
     dim: boolean,
     quiet: boolean,
+    events?: WorldNotice[],
   ) {
+    if (!reduced) narrative(events, ms);
     const air = world.nature;
     const sky = air?.sky ?? world.weather;
     const time = ms / 1000;

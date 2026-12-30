@@ -4,6 +4,7 @@ import {
 } from "../../skills/conversation/use-object.mjs";
 import { findItem } from "../../modules/world/supplies.mjs";
 import { permanent } from "../../modules/workshop/discovery.mjs";
+import { workFields, workOptions } from "../../modules/world/work.mjs";
 import { lifeFields } from "../../modules/behavior/life.mjs";
 import {
   array,
@@ -50,6 +51,7 @@ const observe = { target: str, question: str };
 const schema = {
   find_item: findItem.parameters.properties,
   daily_life: {
+    ...workFields,
     target: str,
     item: str,
     ...lifeFields,
@@ -124,7 +126,11 @@ const labels = {
   still: "安静待机。",
 };
 function livingOptions(daily) {
-  const actions = ["plan", ...daily.sources.map((s) => s.op)];
+  const actions = [
+    "plan",
+    ...workOptions(daily.work).keys(),
+    ...daily.sources.map((s) => s.op),
+  ];
   if (daily.current) actions.push("stop");
   if (daily.activities.length) actions.push("activity");
   if (daily.supplies.length) actions.push("collect");

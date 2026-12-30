@@ -61,6 +61,15 @@ const time = (n: number) =>
         }}<small v-if="p.revisitMinutes">
           · {{ time(p.revisitMinutes) }}后再想</small
         >
+        <span v-if="p.progress">进度　{{ p.progress }}</span>
+        <span v-if="p.nextStep">下一步　{{ p.nextStep }}</span>
+      </p>
+    </details>
+    <details v-if="life.closed?.length">
+      <summary>最近结束的计划</summary>
+      <p v-for="p in life.closed.slice().reverse()" :key="p.id">
+        <small>{{ p.state === "done" ? "完成" : "放弃" }}</small>　{{ p.goal }}
+        <span v-if="p.progress">{{ p.progress }}</span>
       </p>
     </details>
     <details v-if="life.recent.length">
@@ -95,6 +104,7 @@ details details,
   margin: 8px 0 0;
   font-size: 13px;
 }
+p > span,
 .life > small {
   display: block;
 }

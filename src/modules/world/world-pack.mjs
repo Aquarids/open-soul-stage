@@ -7,6 +7,32 @@ export const packageTypeMatches = (id, type) =>
   id.length <= 96 &&
   (!id.startsWith("soulstage.") || id.startsWith("soulstage." + type + "."));
 
+export function checkReceivers(receivers, requires, beats) {
+  if (receivers === undefined) return;
+  if (!Array.isArray(receivers) || receivers.length > 24)
+    throw Error("交付点列表无效");
+  const known = new Set();
+  const label = (s, n) => typeof s === "string" && s.trim() && s.length <= n;
+  for (const r of receivers) {
+    if (
+      !r ||
+      !label(r.id, 48) ||
+      !/^[a-z][a-z0-9_-]*$/.test(r.id) ||
+      known.has(r.id) ||
+      !label(r.name, 48) ||
+      !requires?.[r.room] ||
+      !packageTypeMatches(r.room, "scene") ||
+      !Array.isArray(r.accepts) ||
+      !r.accepts.length ||
+      r.accepts.length > 24 ||
+      !r.accepts.every((v) => label(v, 32)) ||
+      (r.ready !== undefined && typeof r.ready !== "boolean") ||
+      [r.open, r.close].some((k) => k !== undefined && !beats?.has(k))
+    )
+      throw Error("请检查交付点、接收物品、地点和起止事件。");
+    known.add(r.id);
+  }
+}
 export function worldDefinition(meta) {
   const d = meta.world;
   const list = (v, n) =>
@@ -43,7 +69,9 @@ export function worldDefinition(meta) {
     Object.keys(meta.requires).some((id) => !packageTypeMatches(id, "scene"))
   )
     throw Error("请检查世界设定、准入规则、住宅和小镇依赖。");
+  checkReceivers(d.receivers, meta.requires);
   return {
+    receivers: d.receivers,
     setting: d.setting,
     rules: d.rules ?? [],
     entry: d.entry ?? "visitor",

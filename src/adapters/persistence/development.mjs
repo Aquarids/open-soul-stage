@@ -90,6 +90,7 @@ export function developmentStore(store, now) {
           event.kind,
           event.channel ?? null,
         );
+      return row.id;
     },
     async reflect(id, through, soul, signal, cancelled) {
       const { cursor, state } = read(id);

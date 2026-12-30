@@ -3,7 +3,10 @@ import { decisionTools, decisionFromCalls } from "./tools.mjs";
 import { ToolError } from "../../adapters/models/tools.mjs";
 import { groundActivity } from "./activity.mjs";
 import { groundDecision, groundWardrobe } from "./grounding.mjs";
-import { continuity } from "../../modules/behavior/continuity.mjs";
+import {
+  localImpression,
+  attentionCue,
+} from "../../modules/behavior/familiarity.mjs";
 import { skills as coreSkills } from "../../skills/conversation/index.mjs";
 import { characterTools } from "../../modules/workshop/discovery.mjs";
 import { modelFailure, retryDelay, recoveryPrompt } from "./recovery.mjs";
@@ -53,6 +56,31 @@ function wardrobeFor(services, id, world) {
     return services.world?.spatialWardrobe?.(id);
   return services.studio?.catalog(id);
 }
+function reactTo(
+  store,
+  services,
+  profile,
+  message,
+  signal,
+  sensation,
+  peer = "user",
+) {
+  const id = profile.id;
+  return reflex(
+    services.reflex?.(),
+    message,
+    signal,
+    peer === "user" ? store.bond?.(id)?.stage : undefined,
+    (input) => services.growth?.policy?.(id, "reflex", input),
+    services.memory?.outlook?.(id, [peer]),
+    {
+      sensation,
+      temperament: profile.personality?.description,
+      interests: profile.life?.interests,
+      peer,
+    },
+  );
+}
 export async function stepAgent(
   client,
   profile,
@@ -90,13 +118,7 @@ export async function stepAgent(
     );
   const rest = services.memory?.lastRest?.(profile.id);
   const temporal = timeContext(history, event, world?.clock, rest);
-  const continuityCheck = continuity(
-    temporal.rows,
-    event.message,
-    services.interaction?.absent?.(profile.id),
-    !!event.scene?.autonomous,
-  );
-  history = continuityCheck.history;
+  history = temporal.rows;
   const limit = services.settings?.().bondLimit ?? 3;
   const state =
     services.readBond?.(profile.id, limit) ?? relationship(0, limit);
@@ -146,6 +168,8 @@ export async function stepAgent(
     here.video = { links: videoPages, attached: !!event.mediaSet?.video };
 
   const freshStart = temporal.separated && event.scene?.autonomous;
+  const quiet =
+    event.scene?.autonomous && !event.scene.fresh && !event.scene.pendingGoal;
   runtime?.pulse(profile.id, context());
   hook("beforeRecall");
   const memories = freshStart
@@ -185,10 +209,12 @@ export async function stepAgent(
     video: here.video,
     previousChoices: temporal.separated
       ? undefined
-      : continuityCheck.filter(
-          here.previousChoices?.filter((row) => !rest || row.at >= rest.until),
-        ),
+      : here.previousChoices?.filter((row) => !rest || row.at >= rest.until),
     timeline: temporal.timeline,
+    unavailableItems:
+      world?.dimension === "3d"
+        ? undefined
+        : services.interaction?.absent?.(profile.id)?.slice(0, 8),
     repairRequest: here.repairRequest,
   };
   function refresh() {
@@ -330,6 +356,7 @@ export async function stepAgent(
       outfit: worn(catalog),
     };
     if (world?.place) here.visibleToUser = !world.viewer && !here.stage?.away;
+    here.attention = attentionCue(affect, profile, here);
     ctx.here = here;
     ctx.timeZone = world?.clock?.zone ?? event.timeZone;
     ctx.sense =
@@ -340,19 +367,17 @@ export async function stepAgent(
   const prompt = () =>
     conversation(
       profile,
-      freshStart ? [] : history,
+      quiet || freshStart ? [] : history,
       event.message,
       world ? !!world.lightsOff : event.night,
       Array.isArray(event.recent)
-        ? continuityCheck
-            .filter(event.recent)
-            .filter(
-              (row) =>
-                temporal.afterRest(row) &&
-                (!temporal.separated ||
-                  row.created_at >=
-                    (world?.clock?.now ?? Date.now()) - 30 * 60000),
-            )
+        ? event.recent.filter(
+            (row) =>
+              temporal.afterRest(row) &&
+              (!temporal.separated ||
+                row.created_at >=
+                  (world?.clock?.now ?? Date.now()) - 30 * 60000),
+          )
         : undefined,
       affect,
       speakerState(event.speaker),
@@ -390,7 +415,7 @@ export async function stepAgent(
           }
         : undefined,
       event.scene ? undefined : here,
-      continuityCheck.filter(memories),
+      memories,
     );
   const mediaTools = services.screen?.wrap(profile.id) ?? services;
   const ctx = {
@@ -516,29 +541,6 @@ export async function stepAgent(
       );
       decisionPhase = "state";
       const line = turn.skills.find((s) => s.name === "speak");
-      const continuityIssue = continuityCheck.issue([
-        line?.text,
-        ...turn.followups,
-      ]);
-      if (continuityIssue) {
-        if (!event.scene?.autonomous && round < 2 && !redirected) {
-          redirected = true;
-          messages.push({
-            role: "user",
-            content:
-              continuityIssue === "absent"
-                ? "【未发出】刚才提到的物品已不在现场。只根据当前持有和可用物品回答，不重演过去的进食。"
-                : "【未发出】已经说过相似的内容。直接回应对方当下的问题，换一种表达，不复述旧话题。",
-          });
-          continue;
-        }
-        turn.skills = turn.skills.filter((s) => s.name !== "speak");
-        turn.followups = [];
-        if (!turn.skills.length) {
-          turn.skills = [{ name: "wait" }];
-          turn.next = "wait";
-        }
-      }
       const current = worn(wardrobeFor(services, profile.id, world));
       const changed = JSON.stringify(current) !== JSON.stringify(here.outfit);
       const conflict = [
@@ -626,7 +628,7 @@ export async function stepAgent(
           messages.push({
             role: "user",
             content:
-              "【时间已更新】上一段交谈已经结束。你现在醒着，请看当地日期与时段，决定醒来后想做什么。可以安静地 wait，不要重复道晚安或再次入睡。",
+              "【时间已更新】上一段交谈已经结束。你现在醒着，请看当地日期与时段，决定醒来后想做什么。可以安静地 wait。",
           });
           continue;
         }
@@ -888,8 +890,15 @@ export async function stepAgent(
       );
       continue;
     }
-    const fingerprint = JSON.stringify(turn.skills);
-    if (event.seen?.has(fingerprint)) {
+    const operations = turn.skills.filter(
+      (s) =>
+        !["speak", "act", "express", "pose", "still", "wait"].includes(s.name),
+    );
+    const fingerprint = operations.length
+      ? JSON.stringify(operations)
+      : undefined;
+    const say = turn.skills.find((s) => s.name === "speak");
+    if (fingerprint && event.seen?.has(fingerprint)) {
       if (event.recovery?.skill && round < 2) {
         messages.push({
           role: "user",
@@ -898,10 +907,12 @@ export async function stepAgent(
         });
         continue;
       }
-      stopReason = "repeat";
-      break;
+      if (!say || event.recovery?.skill) {
+        stopReason = "repeat";
+        break;
+      }
+      turn.skills = [say];
     }
-    const say = turn.skills.find((s) => s.name === "speak");
     if (say && typeof say.text === "string") {
       const budget =
         event.scene?.remaining ?? services.settings?.().speechLimit ?? 10;
@@ -918,7 +929,7 @@ export async function stepAgent(
       const speech = turn.skills.find((s) => s.name === "speak");
       speech.text = [speech.text, ...turn.followups].join("\n");
     }
-    event.seen?.add(fingerprint);
+    if (fingerprint) event.seen?.add(fingerprint);
     const plan = schedule(turn, event);
     performed = plan.calls.map((s) => s.name);
     wait =
@@ -1105,23 +1116,32 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
     const current = services.world?.snapshot(id);
     runtime?.fire(id, "onMessage", "character", current);
     runtime?.fire(id, "beforeReflex", "character", current);
-    const quick = reflex(
-      services.reflex?.(),
+    const sensation = localImpression(
+      store.context(id, 32),
+      "user",
+      event.message,
+      Date.now(),
+      row.id,
+      profile,
+    );
+    const quick = reactTo(
+      store,
+      services,
+      profile,
       event.message,
       signal,
-      store.bond?.(id).stage,
-      (input) => services.growth?.policy?.(id, "reflex", input),
-      services.memory?.outlook?.(id),
+      sensation,
     )
       .then((value) => {
         runtime?.fire(id, "afterReflex", "character", current);
-        if (!value || signal.aborted || seq !== serial) return;
+        if (signal.aborted || seq !== serial) return;
+        const affect = perceive(store.affect(id), value, Date.now(), sensation);
+        store.saveAffect(id, affect);
+        if (!value) return;
         const { bubble, ...reaction } = value;
         entry.impulse = { ...reaction, id: row.id };
         if (bubble && !done.length && initial === event)
           initial.progress?.("thinking", undefined, bubble);
-        const affect = perceive(store.affect(id), value);
-        store.saveAffect(id, affect);
         initial.push({ type: "reflex", impulse: entry.impulse, affect });
       })
       .catch(() => {});
@@ -1554,6 +1574,26 @@ export function characterAgents(store, services) {
             profile,
             client,
             signal,
+            async react(heard, sensation) {
+              const response = await reactTo(
+                store,
+                services,
+                profile,
+                heard.text,
+                signal,
+                sensation,
+                heard.actor,
+              );
+              signal.throwIfAborted();
+              const state = perceive(
+                store.affect(id),
+                response,
+                Date.now(),
+                sensation,
+              );
+              store.saveAffect(id, state);
+              return { state, response };
+            },
             queued: () => agent.queue.length > 0,
             lastRest: services.memory?.lastRest?.(id),
             affect: settle(store.affect?.(id)),
@@ -1603,17 +1643,28 @@ export function characterAgents(store, services) {
             propose: approval.propose,
             signal: agent.controller.signal,
           });
-        const impulse = services.reflex
-          ? await reflex(
-              services.reflex(),
-              event.message,
-              agent.controller.signal,
-              store.bond?.(id).stage,
-              (input) => services.growth?.policy?.(id, "reflex", input),
-              services.memory?.outlook?.(id),
-            )
-          : null;
-        const affect = perceive(store.affect?.(id), impulse);
+        const sensation = localImpression(
+          store.context(id, 32),
+          "user",
+          event.message,
+          Date.now(),
+          undefined,
+          profile,
+        );
+        const impulse = await reactTo(
+          store,
+          services,
+          profile,
+          event.message,
+          agent.controller.signal,
+          sensation,
+        );
+        const affect = perceive(
+          store.affect?.(id),
+          impulse,
+          Date.now(),
+          sensation,
+        );
         store.saveAffect?.(id, affect);
         const turn = await stepAgent(
           client,

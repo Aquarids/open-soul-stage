@@ -78,7 +78,7 @@ export function timeContext(history, event, clock, rest) {
   return { rows, timeline, separated, afterRest };
 }
 export const timeRule =
-  "timeline 是按你当地时区计算的真实时间线。看清现在的日期、时段、距离上次谈话过了多久和最近的醒来时间。newSession 表示睡前那次交谈已结束，你已经睡过并醒来。longGap 表示间隔很久。过去的晚安、困意、约定、请求和旧动作都不是现在的指令。不要重演昨天的道别或把昨夜当成此刻。刚醒时从新的一段生活开始；没有人说话时无需刻意打招呼。不同日期的相对时间以原话时间为准。";
+  "timeline 是按你当地时区计算的真实时间线。看清现在的日期、时段、距离上次谈话过了多久和最近的醒来时间。newSession 表示睡前那次交谈已结束，你已经睡过并醒来。longGap 表示间隔很久。过去的晚安、困意、约定、请求和旧动作都不是现在的指令。刚醒时从新的一段生活开始；没有人说话时无需刻意打招呼。不同日期的相对时间以原话时间为准。";
 
 export function staleBedtime(turn, scene, here) {
   if (!scene?.autonomous || scene.fresh || scene.due?.length) return false;
@@ -92,18 +92,7 @@ export function staleBedtime(turn, scene, here) {
     )
   )
     return false;
-  if (
-    turn.goal?.kind === "sleep" ||
-    turn.skills.some((s) => s.name === "sleep")
-  )
-    return true;
-  const speech = [
-    turn.skills.find((s) => s.name === "speak")?.text,
-    ...turn.followups,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return /晚安|别熬太晚|我(?:先|再|也|去|要|想|这就)*(?:睡(?:觉|啦|了|一会)|躺一会)|睡觉去|困死了/.test(
-    speech,
+  return (
+    turn.goal?.kind === "sleep" || turn.skills.some((s) => s.name === "sleep")
   );
 }

@@ -45,6 +45,7 @@ import {
 import { read, checkModel, enabled } from "./data";
 import { stage, modelPath, endpoint, outfitPath } from "../avatar/api";
 import CalendarPanel from "./CalendarPanel.vue";
+import PublicationButton from "./PublicationButton.vue";
 import ActivityTablet from "./Tablet.vue";
 import MemoryPanel from "./MemoryPanel.vue";
 import StudioPanel from "./StudioPanel.vue";
@@ -350,6 +351,13 @@ const interaction = ref<InstanceType<typeof InteractionStage>>();
 const scenery = ref<InstanceType<typeof Scenery>>();
 const stage3 = ref<InstanceType<typeof SpatialStage>>();
 const spatialAction = ref({ name: "idle", at: 0 });
+watch(
+  () => world.value?.shared?.impulse?.id,
+  () => {
+    const impulse = world.value?.shared?.impulse;
+    if (impulse && !sending.value) reaction.value = impulse;
+  },
+);
 watch(
   () => world.value?.shared?.gesture?.at,
   () => {
@@ -1893,6 +1901,7 @@ const toolbar = computed<BarAction[]>(() =>
           <X />
         </button>
       </div>
+      <PublicationButton :actor="id" compact />
       <ActivityTablet :owner="id" :name="p.identity.name" scope="chat" />
       <MemoryPanel
         ref="memoryPanel"

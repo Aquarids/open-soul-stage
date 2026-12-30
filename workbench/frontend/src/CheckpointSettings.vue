@@ -46,19 +46,36 @@ const groups = computed(() =>
     ),
   })),
 );
-const goal = ref(""),
-  source = ref(""),
+const programs = [
+  {
+    kind: "initialization",
+    title: "初始化流程",
+    field: "reviseInitialization",
+    hint: "例如，删掉职业题。如果喜欢摄影，追问最喜欢拍什么，再展示一段根据回答生成的小结。",
+  },
+  {
+    kind: "narrative",
+    title: "叙事引擎",
+    field: "reviseNarrative",
+    hint: "例如，优先安排即将结束的活动，避免在同一地点连续发生事件。",
+  },
+];
+const goals = ref<Record<string, string>>({}),
+  sources = ref<Record<string, string>>({}),
   canEvolve = ref(false);
-function revise() {
-  if (!goal.value.trim() || busy.value) return;
+function revise(program: (typeof programs)[number]) {
+  const goal = goals.value[program.kind]?.trim();
+  if (!goal || busy.value) return;
   return refresh(async () => {
     await request(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reviseInitialization: goal.value.trim() }),
+      body: JSON.stringify({ [program.field]: goal }),
     });
-    goal.value = "";
-    return "初始化流程已更新。新建角色时生效。";
+    goals.value[program.kind] = "";
+    return program.kind === "initialization"
+      ? "初始化流程已更新。新建角色时生效。"
+      : "叙事引擎已更新，下次编排时生效。";
   });
 }
 const schema = ref(1);
@@ -87,7 +104,10 @@ async function refresh(action?: () => Promise<string>) {
     const state = await request(url);
     capabilities.value = state.capabilities;
     schema.value = state.schemaVersion;
-    source.value = state.initializationSource;
+    sources.value = {
+      initialization: state.initializationSource,
+      narrative: state.narrativeSource,
+    };
     canEvolve.value = state.canEvolve;
     current.value = state.current;
     versions.value = state.checkpoints;
@@ -174,17 +194,20 @@ onMounted(() => refresh());
         }}</span>
       </div>
       <details
-        v-if="group.entries.some((c) => c.kind === 'initialization')"
+        v-for="program in programs.filter((p) =>
+          group.entries.some((c) => c.kind === p.kind),
+        )"
+        :key="program.kind"
         class="program"
       >
-        <summary>修改初始化流程</summary>
-        <form @submit.prevent="revise">
+        <summary>修改{{ program.title }}</summary>
+        <form @submit.prevent="revise(program)">
           <label
             >想让天理怎么改？<textarea
-              v-model="goal"
+              v-model="goals[program.kind]"
               maxlength="1500"
               rows="3"
-              placeholder="例如，删掉职业题。如果喜欢摄影，追问最喜欢拍什么，再展示一段根据回答生成的小结。"
+              :placeholder="program.hint"
               :disabled="!canEvolve || busy"
             />
           </label>
@@ -196,7 +219,7 @@ onMounted(() => refresh());
           >
           <button
             class="btn primary"
-            :disabled="!canEvolve || busy || !goal.trim()"
+            :disabled="!canEvolve || busy || !goals[program.kind]?.trim()"
           >
             {{ busy ? "处理中…" : "让天理修改流程" }}
           </button>
@@ -205,7 +228,7 @@ onMounted(() => refresh());
         <p v-if="message" role="status" class="good">{{ message }}</p>
         <details>
           <summary>当前流程源码</summary>
-          <pre>{{ source }}</pre>
+          <pre>{{ sources[program.kind] }}</pre>
         </details>
       </details>
     </details>

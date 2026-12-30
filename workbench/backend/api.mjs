@@ -1,6 +1,7 @@
 import { device } from "./device.mjs";
 import { videoReader } from "../../src/adapters/video/watch.mjs";
 import { sceneCatalog } from "./scene-catalog.mjs";
+import { publicationApi } from "./publications.mjs";
 import { communityApi } from "./community.mjs";
 import { initialization } from "../../src/modules/initialization/plan.mjs";
 import {
@@ -313,6 +314,7 @@ export function workbenchApi(file, env) {
     return runtime.view(owner);
   };
   function tick(check = false) {
+    editions.tick();
     for (const { id } of store.db
       .prepare(
         "SELECT id FROM profiles WHERE id IN (SELECT profile_id FROM character_voices WHERE confirmed=1)",
@@ -373,7 +375,18 @@ export function workbenchApi(file, env) {
     ready,
   });
   world.communityActive = community.town.active;
+  const editions = publicationApi({
+    store,
+    worlds,
+    workshop: growth.workshop,
+    environment: world.environment,
+    scenes,
+    memory,
+    soul: soul.client,
+    management: management.client,
+  });
   const handlers = [
+    editions.api,
     screen.api,
     community,
     dimensionApi(store, space, growth, memory, worlds),

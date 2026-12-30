@@ -6,6 +6,7 @@ import { emptyModels } from "../models/availability.mjs";
 import { developer } from "../workshop/developer.mjs";
 import { createHash } from "node:crypto";
 import { questions } from "../initialization/questions.mjs";
+import { narrativeSource } from "./narrative.mjs";
 import { defaultSource } from "../initialization/plan.mjs";
 import { isPolicy, policies, policyContract } from "./capabilities.mjs";
 import { workshop } from "../workshop/registry.mjs";
@@ -304,9 +305,11 @@ export function growthService(db, evolution, options = {}) {
       ? (base[0]?.body ??
         (kind === "production"
           ? productionSource
-          : kind === "initialization"
-            ? defaultSource
-            : "return {};"))
+          : kind === "narrative"
+            ? narrativeSource
+            : kind === "initialization"
+              ? defaultSource
+              : "return {};"))
       : undefined;
     if (!canEvolve()) throw Error("自进化已关闭");
     const manager = evolution.client();
@@ -668,15 +671,18 @@ export function growthService(db, evolution, options = {}) {
       const row = active("initialization", policies.initialization[1]);
       return row ? parse(row).steps[0].body : defaultSource;
     },
-    reviseInitialization(goal) {
+    narrativeSource: () => {
+      const row = active("narrative", policies.narrative[1]);
+      return row ? parse(row).steps[0].body : narrativeSource;
+    },
+    reviseCore(kind, goal) {
       if (!canEvolve()) throw Error("自进化已关闭");
       if (typeof goal !== "string" || !goal.trim() || goal.length > 1500)
         throw Error("请填写调整要求");
-      const kind = "initialization",
-        title = policies[kind][1],
+      const title = policies[kind][1],
         old = active(kind, title),
         epoch = snapshots.pointer().epoch;
-      return job("initialization", title, () =>
+      return job(kind, title, () =>
         build(
           kind,
           title,

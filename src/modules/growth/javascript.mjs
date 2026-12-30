@@ -74,6 +74,17 @@ export function runCode(kind, body, input) {
     if (!value || Object.getPrototypeOf(value) !== Object.prototype)
       fail("output_shape");
     if (kind === "extension") return value;
+    if (kind === "narrative") {
+      for (const [field, options] of [
+        ["order", input.candidates],
+        ["places", input.places],
+      ])
+        if (
+          Array.isArray(value[field]) &&
+          value[field].some((k) => !options.some((v) => v.id === k))
+        )
+          fail("unknown_beat");
+    }
     if (isPolicy(kind)) return validatePolicy(kind, value);
     if (kind === "placement") {
       const { src, x, y, height, mount } = value;
@@ -196,6 +207,13 @@ export function validateCode(kind, steps, sample, context) {
         ),
       })),
     );
+  if (kind === "narrative")
+    cases.push({
+      ...policies.narrative[4],
+      mode: "auto",
+      candidates: [],
+      recent: [],
+    });
   if (kind === "production")
     cases.splice(0, cases.length, policies.production[4]);
   if (sample) cases.push(sample);

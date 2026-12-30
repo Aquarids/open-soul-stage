@@ -256,6 +256,7 @@ onMounted(async () => {
         !!t.lightsOff[props.room] ||
           !!(stage.bed && residents.some((m) => m.asleep)),
         props.quiet,
+        t.narrative.active,
       );
       gl.render(scene, camera);
       frame = requestAnimationFrame(render);

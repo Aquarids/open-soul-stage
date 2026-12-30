@@ -129,6 +129,48 @@ export function readAddon(input) {
         theme,
       });
     }
+    if (entry === "publication") {
+      const { scope, sections, accent, highlights } = input;
+      const sources =
+        scope === "world"
+          ? ["environment", "speech", "exchange", "action"]
+          : ["speech", "exchange", "action", "work", "plan", "contact"];
+      check(
+        ["world", "character"].includes(scope) &&
+          !input.body &&
+          !input.steps &&
+          !input.menu,
+        "刊物只能声明版面与数据范围。",
+      );
+      check(
+        Array.isArray(sections) &&
+          sections.length &&
+          sections.every((v) => sources.includes(v)) &&
+          new Set(sections).size === sections.length,
+        "刊物栏目不符合可见范围。",
+      );
+      check(
+        typeof accent === "string" &&
+          /^#[0-9a-f]{6}$/i.test(accent) &&
+          Number.isInteger(highlights) &&
+          highlights >= 3 &&
+          highlights <= 10,
+        "请检查刊物配色和条目数量。",
+      );
+      if (input.writer !== undefined)
+        check(
+          input.writer === (scope === "world" ? "management" : "soul"),
+          "撰稿模型与刊物范围不符。",
+        );
+      return canonical({
+        ...spec,
+        scope,
+        sections,
+        accent,
+        highlights,
+        ...(input.writer ? { writer: input.writer } : {}),
+      });
+    }
     if (entry === "display") {
       const { asset, channels } = input;
       check(
@@ -500,7 +542,7 @@ export function workshop(db, ready = () => true, options = {}) {
           ? m.events.includes("invoke") && [loop, "shared"].includes(m.scope)
           : loop === "character" &&
             !m.builtin &&
-            !["activity", "display", "asset"].includes(m.entry),
+            !["activity", "display", "asset", "publication"].includes(m.entry),
       )
       .map((m) => ({
         id: m.id,
@@ -598,7 +640,9 @@ export function workshop(db, ready = () => true, options = {}) {
         .filter(
           (m) =>
             !m.builtin &&
-            !["activity", "display", "asset"].includes(m.entry) &&
+            !["activity", "display", "asset", "publication"].includes(
+              m.entry,
+            ) &&
             (m.entry !== "extension" ||
               (m.events.includes("invoke") && m.scope !== "world")),
         )
@@ -609,7 +653,7 @@ export function workshop(db, ready = () => true, options = {}) {
         (m) =>
           m.id === id &&
           !m.builtin &&
-          !["activity", "display", "asset"].includes(m.entry),
+          !["activity", "display", "asset", "publication"].includes(m.entry),
       );
       if (!m) return { error: "该附加功能未启用" };
       if (m.entry === "extension")

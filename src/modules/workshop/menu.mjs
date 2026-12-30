@@ -39,7 +39,7 @@ export function menuRegistry(db, available) {
   function buttons(owner) {
     return available(owner).flatMap((m) => {
       if (
-        m.entry === "asset" ||
+        ["asset", "publication"].includes(m.entry) ||
         (m.scope === "world" && m.entry === "activity")
       )
         return [];
