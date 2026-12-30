@@ -147,6 +147,7 @@ export type World = {
   shared?: {
     life?: import("./community").Member["life"];
     notices?: WorldNotice[];
+    crowd?: import("./crowd").Crowd;
     atHome?: boolean;
     gesture?: { id: string; at: number; private?: boolean };
     impulse?: import("./community").Member["impulse"];

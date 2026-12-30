@@ -158,7 +158,9 @@ function metadata(value, expected) {
     version,
     name,
     description,
-    ...(type === "scene" ? { worldId: value.worldId, scene: value.scene } : {}),
+    ...(type === "scene"
+      ? { worldId: value.worldId, scene: value.scene, requires: value.requires }
+      : {}),
   };
 }
 
@@ -271,6 +273,21 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
               check: (v) => metadata(v, expected),
             }),
       );
+      if (meta.type === "scene" && meta.scene?.kind === "town") {
+        if (
+          expected &&
+          JSON.stringify(meta.requires ?? {}) !==
+            JSON.stringify(expected.requires ?? {})
+        )
+          throw Error("小镇素材依赖与清单不一致");
+        for (const [id, min] of Object.entries(meta.requires ?? {})) {
+          const dep = growth.workshop
+            .available()
+            .find((a) => a.id === id && a.layout === "npc");
+          if (!dep || compareVersions(dep.version, min) < 0)
+            throw Error("请先安装并启用 NPC 素材 " + id + " v" + min);
+        }
+      }
       if (meta.type === "story") {
         for (const [id, min] of Object.entries(meta.requires)) {
           if (meta.story.beats.some((b) => b.asset === id)) {
@@ -601,14 +618,14 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
     headers(addon);
     await writePackage(file, owner, res, { addon, location });
   }
-  async function installEffect(source, dep, updated, min) {
+  async function installMaterial(source, dep, updated, min, layout) {
     const prior = growth.workshop.info().installed.find((m) => m.id === dep.id);
     if (prior && compareVersions(prior.version, min) >= 0) return "current";
     const module = await source.download(dep.id, dep.version, updated);
-    if (module.entry !== "asset" || module.layout !== "fireworks")
-      throw Error("无效的故事特效素材");
+    if (module.entry !== "asset" || module.layout !== layout)
+      throw Error("场景或故事所需素材类型不匹配");
     growth.configureAddon({ module });
     return prior ? "updated" : "installed";
   }
-  return { info, install, installEffect, use, share, find, nativeBranch };
+  return { info, install, installMaterial, use, share, find, nativeBranch };
 }

@@ -55,7 +55,7 @@ await sync();
           <label :for="key">{{ field.label }}</label>
           <div class="row">
             <select
-              v-if="key === 'memoryModel'"
+              v-if="key === 'memoryModel' || key === 'offlineModel'"
               :id="key"
               v-model.number="data.values[key]"
               @change="
@@ -63,8 +63,12 @@ await sync();
                 error = '';
               "
             >
-              <option :value="1">灵魂模型整理</option>
-              <option :value="0">仅本地摘录</option>
+              <option :value="1">
+                {{ key === "offlineModel" ? "灵魂模型推演" : "灵魂模型整理" }}
+              </option>
+              <option :value="0">
+                {{ key === "offlineModel" ? "本地推演" : "仅本地摘录" }}
+              </option>
             </select>
             <input
               v-else

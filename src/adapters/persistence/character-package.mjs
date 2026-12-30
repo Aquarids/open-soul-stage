@@ -1,3 +1,4 @@
+import { checkRoutes } from "../../modules/world/npc-assets.mjs";
 import { flatState } from "./worlds.mjs";
 import { decorOwner } from "./scene-ownership.mjs";
 import { validateMesh, spaces } from "../../modules/world/dimensions.mjs";
@@ -293,6 +294,7 @@ async function install(db, fd, binding, onInstall, market) {
               ),
           ),
       );
+      checkRoutes(header.geometry.town, header.addon.requires);
     }
     if (market.preview) return header.addon;
     throw Error("三维场景已随世界加载");

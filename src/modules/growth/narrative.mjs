@@ -12,7 +12,7 @@ export const narrativeSource =
 export const narrativeSpec = [
   "场景与环境",
   "叙事引擎",
-  "结合当地时间、天气、最近发生的事件和叙事强度，筛选与排序可发生的环境事件，决定下次推进时间。不得指定角色言行。",
+  "结合时间、天气、公共地点的人流和故事进度，筛选可发生的事件。天理按需安排 NPC 或环境变化，角色自行决定如何回应。",
   { delay: [30, 720] },
   {
     day: 2,
@@ -23,8 +23,8 @@ export const narrativeSpec = [
     interval: 180,
     events: 2,
     places: [
-      { id: "park", visits: 0 },
-      { id: "pier", visits: 2 },
+      { id: "park", people: 0, arriving: 1, visits: 0 },
+      { id: "pier", people: 2, arriving: 0, visits: 2 },
     ],
     candidates: [
       { id: "notice", room: "pier", remaining: 75, scope: "world" },

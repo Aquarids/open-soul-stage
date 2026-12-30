@@ -199,6 +199,9 @@ export function profileApi(store, getClient, services = {}) {
             message.length > 1200)
         )
           return send(400);
+        if (wake !== true)
+          await services.community?.checkIn?.((m) => m.id === id);
+        else await services.community?.settling?.();
         if (services.memory?.sleeping(id))
           return wake === true
             ? send(200, { skipped: true })

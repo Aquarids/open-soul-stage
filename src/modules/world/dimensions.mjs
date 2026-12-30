@@ -452,6 +452,8 @@ CREATE TABLE IF NOT EXISTS world_forms(owner TEXT PRIMARY KEY REFERENCES profile
           name: live.name,
           nearby: live.nearby,
           notices: live.notices,
+          crowd: live.crowd,
+          passersby: live.passersby,
           bag: live.bag,
           life: live.life,
           travelTo: live.trip,

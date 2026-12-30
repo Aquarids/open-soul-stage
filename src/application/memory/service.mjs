@@ -42,6 +42,20 @@ export function characterMemory(
     db
       .prepare("SELECT start,until,boundary FROM last_rest WHERE owner=?")
       .get(id);
+  function recordRest(id, start, until) {
+    const boundary = db
+      .prepare(
+        "SELECT COALESCE(MAX(id),0) AS n FROM messages WHERE profile_id=? AND created_at<=?",
+      )
+      .get(id, start).n;
+    db.prepare(
+      "INSERT INTO last_rest(owner,start,until,boundary) VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET start=excluded.start,until=excluded.until,boundary=excluded.boundary WHERE last_rest.until<=excluded.start",
+    ).run(id, start, until, boundary);
+    if (until > now() && lastRest(id)?.start === start) {
+      repo.ensure(id);
+      repo.sleep(id, until);
+    }
+  }
   const jobs = new Map();
   const wakeAfter = (id) =>
     Math.max(0, (repo.state(id)?.sleeping_until ?? 0) - now());
@@ -222,6 +236,7 @@ export function characterMemory(
     wake,
     wakeAfter,
     lastRest,
+    recordRest,
     resume() {
       for (const { owner } of repo.interrupted())
         void sleep(owner, undefined, true);

@@ -16,12 +16,13 @@ export function runtime(db, available, settings, options) {
     );
   const faults = new Map();
   const now = () => options.now?.() ?? Date.now();
-  function run(owner, m, event, loop, scene, extra = {}) {
-    const clock = now();
+  function run(owner, m, event, loop, scene, extra = {}, history) {
+    const clock = history?.at ?? now();
     const prior = get.get(owner, m.id);
     const record = prior ? JSON.parse(prior.body) : {};
     const last = prior?.tick ?? null;
-    if (event === "onTick" && last != null && clock - last < 60000) return;
+    if (!history && event === "onTick" && last != null && clock - last < 60000)
+      return;
     const itemList = [
       ...(scene.place?.objects ?? []).map((o) => ({
         id: String(o.uid ?? o.index),
@@ -207,6 +208,64 @@ export function runtime(db, available, settings, options) {
     if (!out) return { error: "扩展未启用、作用域不符或执行失败" };
     return { answer: out.answer, senses: out.senses, metrics: out.metrics };
   }
+  function lifeModules(owner) {
+    return available(owner).filter(
+      (m) =>
+        m.entry === "extension" &&
+        allowed(m, "character") &&
+        m.permissions.includes("life") &&
+        m.events.includes("onLife"),
+    );
+  }
+  function captureLife(owner) {
+    return lifeModules(owner).flatMap((m) => {
+      const row = get.get(owner, m.id);
+      if (row && row.version !== m.version) return [];
+      return [
+        {
+          addon: m.id,
+          version: m.version,
+          tick: row?.tick ?? null,
+          body: row?.body ?? "{}",
+        },
+      ];
+    });
+  }
+  function replayLife(owner, baseline, events, sceneAt, finish) {
+    const modules = lifeModules(owner);
+    for (const row of baseline) {
+      const m = modules.find(
+        (mod) => mod.id === row.addon && mod.version === row.version,
+      );
+      if (!m) continue;
+      let asleep = false;
+      const deliver = (event, at, life) => {
+        if (!m.events.includes(event)) return;
+        run(
+          owner,
+          m,
+          event,
+          "character",
+          { ...sceneAt(at), asleep },
+          { life },
+          { at },
+        );
+      };
+      put.run(owner, m.id, m.version, row.tick, row.body);
+      for (const e of events) {
+        if (e.kind === "sleep" || e.kind === "wake") {
+          asleep = e.kind === "sleep";
+          deliver(asleep ? "onSleep" : "onWake", e.at);
+        }
+        deliver("onLife", e.at, {
+          kind: e.kind,
+          amount: e.amount ?? 1,
+          minutes: e.minutes ?? 0,
+        });
+      }
+      deliver("onTick", finish);
+    }
+  }
   function pause(id) {
     db.prepare("UPDATE extension_state SET tick=NULL WHERE addon=?").run(id);
   }
@@ -225,5 +284,14 @@ export function runtime(db, available, settings, options) {
       db.exec("ROLLBACK TO probe_tick; RELEASE probe_tick");
     }
   }
-  return { fire, view, pulse, invoke, pause, replayTick };
+  return {
+    fire,
+    view,
+    pulse,
+    invoke,
+    pause,
+    replayTick,
+    captureLife,
+    replayLife,
+  };
 }

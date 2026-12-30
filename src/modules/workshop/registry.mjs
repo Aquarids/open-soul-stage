@@ -7,6 +7,7 @@ import {
 } from "../../version.mjs";
 export { validVersion, compareVersions };
 import { packageTypeMatches, idPattern } from "../world/world-pack.mjs";
+import { npcAsset } from "../world/npc-assets.mjs";
 import { supported } from "../world/dimensions.mjs";
 import { menuEntries, menuRegistry } from "./menu.mjs";
 import { interactionSessions, activitySkill } from "./sessions.mjs";
@@ -100,6 +101,8 @@ export function readAddon(input) {
   if (entry === "asset")
     check(supported(spec).length === 1, "素材只属于一个世界");
   if (!Object.hasOwn(nativeEntries, id)) {
+    if (entry === "asset" && input.layout === "npc")
+      return npcAsset(spec, input);
     if (entry === "asset" && input.layout === "fireworks") {
       const { period, palette, shells } = input.theme ?? {};
       check(

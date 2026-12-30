@@ -10,6 +10,24 @@ export function lifeExtensions(runtime, world, memory) {
     return { signals: data.senses.map((s) => s.text), metrics };
   }
   return {
+    captureLife: runtime.captureLife,
+    replayLife(id, baseline, events, zone, finish) {
+      runtime.replayLife(
+        id,
+        baseline,
+        events,
+        (at) => ({
+          dimension: "3d",
+          clock: {
+            now: at,
+            zone,
+            local: new Date(at).toLocaleTimeString("sv-SE", { timeZone: zone }),
+          },
+        }),
+        finish,
+      );
+      return feelings(id);
+    },
     experience(id, life) {
       runtime.fire(
         id,

@@ -19,6 +19,8 @@ import {
   editItem,
   consumeItem,
 } from "./work.mjs";
+import { offlineLife } from "./absence.mjs";
+import { npcSystem } from "./npcs.mjs";
 import { director } from "./story.mjs";
 import { worldRuleContext } from "./world-pack.mjs";
 import {
@@ -122,6 +124,7 @@ export function community({
   environment,
   form = () => "3d",
   layout,
+  townModel,
   profiles,
   scenes,
   location = () => undefined,
@@ -135,6 +138,12 @@ export function community({
   sleeping = () => false,
   lastRest,
   experience,
+  captureLife,
+  replayLife,
+  lastPrivateDialogue,
+  recordRest,
+  continuous,
+  settings,
   policy,
   sense,
   opportunities,
@@ -362,7 +371,20 @@ export function community({
       ? [base, ...scenes(id).filter((g) => g.environment?.parent === base.code)]
       : [];
   };
+  const npcs = npcSystem({
+    worlds,
+    clock,
+    zone,
+    assets: tableModules,
+    scenes,
+    town: townModel,
+    policy,
+    sleeping,
+    log,
+    remember,
+  });
   const story = director({
+    npcs,
     assets: tableModules,
     worlds,
     clock,
@@ -510,6 +532,7 @@ export function community({
       }
       if (["speech", "gift", "visit"].includes(kind)) {
         if (kind === "speech" && !sleeping(a.id)) {
+          a.lastDialogueAt = row.at;
           const peer = a === m ? row.to : m.id;
           if (
             peer &&
@@ -830,6 +853,8 @@ export function community({
         .map(({ at, name, text, room }) => ({ at, name, text, room })),
       state: m.trip?.path ?? actorFrame(m),
       notices: story.notices(m),
+      crowd: npcs.view(m.trip ? undefined : m.room),
+      passersby: npcs.nearby(m),
       roomValues: m.trip ? {} : roomValues(room),
       now: clock(),
     };
@@ -1392,7 +1417,10 @@ export function community({
     if (["smile", "wink", "cute", "hush", "jump"].includes(c.gesture)) {
       m.gesture = { id: c.gesture, at: now };
     }
-    if (text && op !== "travel") log(m, text, "speech", undefined, c);
+    if (text && op !== "travel") {
+      log(m, text, "speech", undefined, c);
+      if (c.channel !== "world") npcs.respond(m, c.to);
+    }
   }
   function complete(a, now) {
     const task = a.activity;
@@ -1606,6 +1634,7 @@ export function community({
       realm: worlds.context(),
       time: localClock(),
       ...environment.observation(),
+      passersby: npcs.nearby(m),
       notices: story.notices(m).map(({ show, ...notice }) => notice),
       lightsOff: !m.trip && !!state.lightsOff?.[m.room],
       place: rooms().find((r) => r.id === m.room),
@@ -1798,6 +1827,7 @@ export function community({
     return {
       universe: worlds.list(),
       narrative: story.view(),
+      crowd: npcs.view(),
       map: layout?.(state.members, homes()),
       table: tables.snapshot(),
       tableSkills: tables.list(),
@@ -1884,6 +1914,7 @@ export function community({
       });
       jobs.get(id)?.abort();
       state.members = state.members.filter((a) => a !== m);
+      if (state.away) delete state.away[id];
       (state.movedOut ??= []).push(id);
       for (const a of state.members)
         a.requests = a.requests.filter((q) => q.from !== id);
@@ -2189,6 +2220,9 @@ export function community({
           tool(
             "act",
             definition.description +
+              (here.passersby.length
+                ? " passersby 是你眼前路过的临时人物或车辆。可以向有 id 的路人当面说话，但不能代其行动。"
+                : "") +
               " 和某位同伴说话时 to 填居民 id，跨地点须选 world。walk 只可选 stations。standing.occupied 标明谁已占位或在路上，standing.beside 是同伴附近的站位。at=true 表示已在近旁。approach 只走近，collect 才能获得物品，只有活动完成才有产物。遇到冲突，前一步动作和台词都未执行，换一个方案或等待。accept、decline 的 target 填 requests 的 from。接待默认让访客到客厅，receiveHere=true 才邀请到当前房间，不中断你正在做的事。guests 是家里或正赶来的访客。visit 的 target 填居民 id；发起 visit 后等待对方决定，awaitingVisits 中的请求无需重复。travel 填地点 id。",
             {
               ...definition.parameters.properties,
@@ -2197,6 +2231,7 @@ export function community({
               to: oneOf(
                 "user",
                 "all",
+                ...here.passersby.flatMap((v) => (v.id ? [v.id] : [])),
                 ...here.residents.filter((a) => a.id !== m.id).map((a) => a.id),
               ),
             },
@@ -2458,7 +2493,13 @@ export function community({
           : undefined;
         delete m.responseFailures;
         m.inbox = m.inbox?.filter((e) => e.n > through) ?? [];
-        if (pendingInput(m)) m.due = clock();
+        if (
+          pendingInput(m) ||
+          m.inbox?.some(
+            (e) => e.kind === "environment" && e.actor?.startsWith("npc."),
+          )
+        )
+          m.due = clock();
         console.info(
           "[world-step]",
           m.id,
@@ -2530,15 +2571,74 @@ export function community({
       save();
     }
   }
+  const offline = offlineLife({
+    worlds,
+    clock,
+    zone,
+    settings,
+    provider: client,
+    lastDialogue: (m) =>
+      Math.max(
+        lastPrivateDialogue?.(m.id) ?? 0,
+        m.lastDialogueAt ??
+          state.events.findLast(
+            (e) => e.kind === "speech" && e.audience.includes(m.id),
+          )?.at ??
+          0,
+      ),
+    character,
+    houseRooms,
+    opportunities,
+    captureLife,
+    replayLife,
+    policy,
+    remember,
+    recordRest,
+    transaction: worlds.settleAbsence,
+    blocked: (m) =>
+      state.running ||
+      !!continuous?.active(m.id) ||
+      sleeping(m.id) ||
+      !!m.trip ||
+      !!m.pending ||
+      !!m.activity ||
+      tables.active(m.id) ||
+      jobs.has(m.id) ||
+      agents?.sleeping(m.id) === false ||
+      pendingInput(m) ||
+      m.state.motion?.end > clock(),
+    move(m, room, asleep) {
+      const bed = asleep && scene(room).environment?.bed;
+      const pose = bed
+        ? { pose: { position: bed, yaw: 0, lying: true }, values: {} }
+        : spawn(m.id, room);
+      release(m);
+      m.room = room;
+      m.state = pose;
+      m.target = bed ? "bed" : "center";
+      delete m.lastApproach;
+      delete m.impulse;
+      delete m.gesture;
+      delete m.conversationOrigin;
+      m.requests = [];
+    },
+  });
+  function checkIn(select) {
+    syncResidents();
+    settle();
+    return offline.checkIn(select);
+  }
   function tick() {
     environment.advance();
     syncResidents();
     settle();
     tables.tick();
+    npcs.tick();
     story.tick();
     let changed = false;
     for (const m of state.members) {
       if (refreshLife(m)) changed = true;
+      if (offline.update(m, clock())) changed = true;
       if (
         ((state.running && !tables.active(m.id)) ||
           (pendingInput(m) && !(m.responseFailures >= 3))) &&
@@ -2553,6 +2653,8 @@ export function community({
     if (changed) save();
   }
   return {
+    checkIn,
+    settling: offline.pending,
     findItem: supply.find,
     daily(id) {
       const m = lookup(id);
@@ -2789,6 +2891,7 @@ export function community({
       try {
         worlds.change(cmd, () => {
           restore(loadState());
+          delete state.away;
           identifyItems(state);
           state.running = false;
           story.running(false);

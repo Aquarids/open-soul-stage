@@ -101,7 +101,8 @@ function submit() {
           </select></label
         >
         <small
-          >自主活动开启后，天理会按需调用管理模型安排环境事件。角色自行决定是否参与。</small
+          >自主活动开启后，天理会根据现场和故事进度，按需安排环境事件或 NPC
+          出场。角色自行决定是否参与。</small
         >
       </template>
       <small v-if="changing && state.mode !== 'free' && !state.finished"
@@ -127,7 +128,7 @@ function submit() {
       <small v-if="state.error" role="status">{{ state.error }}</small>
       <details v-if="state.history.length">
         <summary>已经发生的事</summary>
-        <p v-for="e in [...state.history].reverse()" :key="e.at">
+        <p v-for="(e, i) in [...state.history].reverse()" :key="e.at + '-' + i">
           <time
             >{{
               new Date(e.at).toLocaleString("zh-CN", {
@@ -138,7 +139,12 @@ function submit() {
                 minute: "2-digit",
               })
             }}
-            · {{ town.rooms.find((r) => r.id === e.room)?.name }}</time
+            ·
+            {{
+              e.room === "@town"
+                ? "小镇道路"
+                : town.rooms.find((r) => r.id === e.room)?.name
+            }}</time
           >{{ e.fact }}
         </p>
       </details>

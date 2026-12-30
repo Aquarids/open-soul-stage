@@ -79,7 +79,13 @@ export function developmentStore(store, now) {
       return disposition(state, peers);
     },
     experience(id, text, event) {
-      const row = store.append(id, "tool", text, now(), "experience");
+      const row = store.append(
+        id,
+        "tool",
+        text,
+        event?.offline ? event.at : now(),
+        "experience",
+      );
       if (event)
         contact.run(
           id,

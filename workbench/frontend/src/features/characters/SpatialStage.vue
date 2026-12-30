@@ -502,6 +502,7 @@ onMounted(async () => {
         props.dark || !!sleeping,
         props.quiet,
         props.world.shared?.notices,
+        props.world.shared?.crowd,
       );
       cam.updateProjectionMatrix();
       if (props.playingBoard && el.clientWidth > 600) {

@@ -1,3 +1,4 @@
+import { trackPresence } from "./presence";
 import { installRecovery } from "./navigation";
 import { modelRoutes, paths } from "./settingsRoutes";
 import { createApp } from "vue";
@@ -70,6 +71,7 @@ const router = createRouter({
   ],
 });
 installRecovery(router);
+trackPresence();
 let configured = false;
 router.beforeEach(async (to) => {
   if (configured) return;

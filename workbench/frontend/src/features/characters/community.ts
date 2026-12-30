@@ -41,7 +41,8 @@ export type Member = {
     typicalAroundNow: { activity: string; around: string; days: number }[];
     activity?: LivingTask;
     pausedActivity?: LivingTask;
-    recent: { title: string; minutesAgo: number }[];
+    recent: { title: string; minutesAgo: number; offline?: boolean }[];
+    sleepingMinutes?: number;
     lastSleepMinutes?: number;
     minutesSinceMeal?: number;
     minutesSinceDrink?: number;
@@ -73,6 +74,7 @@ export type Member = {
   stations: string[];
 };
 export type Town = import("./environment").Environment & {
+  crowd?: import("./crowd").Crowd;
   narrative: {
     mode: "free" | "story" | "auto";
     intensity: "gentle" | "normal" | "busy";

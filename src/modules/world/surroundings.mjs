@@ -54,7 +54,12 @@ export function surroundings(
     rigId: world?.rigId,
     form: world?.form ?? "2d",
     shared: world?.shared
-      ? { ...world.shared, bag: shortlist(world.shared.bag ?? []) }
+      ? {
+          ...world.shared,
+          crowd: undefined,
+          notices: world.shared.notices?.map(({ show, ...v }) => v),
+          bag: shortlist(world.shared.bag ?? []),
+        }
       : undefined,
     outings: world?.outings,
     wearing: world?.wearing,

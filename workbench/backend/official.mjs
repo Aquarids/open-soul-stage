@@ -32,7 +32,11 @@ export async function installResource(
     report?.(item, "skipped", "已保留本地更高版本");
     return { message: "已保留本地更高版本。" };
   }
-  if (["story", "world", "collection"].includes(item.type)) {
+  const town = item.type === "scene" && item.scene?.kind === "town";
+  if (
+    ["story", "world", "collection"].includes(item.type) ||
+    (town && item.requires)
+  ) {
     if (
       !item.requires ||
       (item.type === "story" && !item.requires[item.worldId])
@@ -42,7 +46,7 @@ export async function installResource(
     for (const [id, min] of Object.entries(item.requires)) {
       const dep = items.find((v) => v.id === id);
       if (
-        item.type === "story" &&
+        (item.type === "story" || town) &&
         dep?.type === "asset" &&
         id !== item.worldId
       ) {
@@ -50,13 +54,20 @@ export async function installResource(
           (report && !isOfficial(dep)) ||
           compareVersions(dep.version, min) < 0
         )
-          throw Error("缺少匹配的故事素材 " + id);
-        const status = await library.installEffect(source, dep, updated, min);
+          throw Error("缺少匹配的场景或故事素材 " + id);
+        const status = await library.installMaterial(
+          source,
+          dep,
+          updated,
+          min,
+          town ? "npc" : "fireworks",
+        );
         remember(dep);
         report?.(dep, status, dep.name);
         continue;
       }
       if (
+        town ||
         !dep ||
         (report && !isOfficial(dep)) ||
         (item.type === "story"

@@ -257,6 +257,7 @@ onMounted(async () => {
           !!(stage.bed && residents.some((m) => m.asleep)),
         props.quiet,
         t.narrative.active,
+        outside.value ? t.crowd : undefined,
       );
       gl.render(scene, camera);
       frame = requestAnimationFrame(render);

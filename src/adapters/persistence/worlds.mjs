@@ -104,7 +104,7 @@ export function worldStore(db) {
     "INSERT INTO world_results(save,actor,at,kind,title,room,detail) VALUES(?,?,?,?,?,?,?)",
   );
   const recent = db.prepare(
-    "SELECT at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND (kind<>'progress' OR ?<>'') AND instr(title,?)>0 ORDER BY id DESC LIMIT ?",
+    "SELECT at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND (kind<>'progress' OR ?<>'') AND instr(title,?)>0 ORDER BY at DESC,id DESC LIMIT ?",
   );
   const itemHistory = db.prepare(
     "SELECT at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND coalesce(json_extract(detail,'$.item.id'),json_extract(detail,'$.itemId'))=? ORDER BY id DESC LIMIT ?",
@@ -113,10 +113,13 @@ export function worldStore(db) {
     "SELECT at,title FROM world_results WHERE save=? AND actor=? AND kind='submit_item' ORDER BY id DESC LIMIT 4",
   );
   const past = db.prepare(
-    "SELECT id,at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND id<? ORDER BY id DESC LIMIT 21",
+    "SELECT id,at,kind,title,detail FROM world_results WHERE save=? AND actor=? AND (at,id)<(coalesce((SELECT at FROM world_results WHERE id=? AND save=? AND actor=?),9007199254740991),?) ORDER BY at DESC,id DESC LIMIT 21",
   );
   function history(actor, before) {
     const rows = past.all(
+      current.get().id,
+      actor,
+      before ?? null,
       current.get().id,
       actor,
       before ?? Number.MAX_SAFE_INTEGER,
@@ -227,6 +230,34 @@ export function worldStore(db) {
     } catch (e) {
       db.exec("ROLLBACK TO save_actions; RELEASE save_actions");
       throw e;
+    }
+  }
+  function settleAbsence(member, apply) {
+    saveShared();
+    const before = structuredClone({
+      member,
+      events: shared.events,
+      serial: shared.serial,
+      itemSerial: shared.itemSerial,
+      values: shared.values,
+      away: shared.away?.[member.id],
+    });
+    db.exec("SAVEPOINT offline_life");
+    try {
+      apply();
+      saveShared();
+      db.exec("RELEASE offline_life");
+    } catch (error) {
+      db.exec("ROLLBACK TO offline_life; RELEASE offline_life");
+      pending.length = 0;
+      for (const key of Object.keys(member)) delete member[key];
+      Object.assign(member, before.member);
+      shared.events = before.events;
+      shared.serial = before.serial;
+      shared.itemSerial = before.itemSerial;
+      shared.values = before.values;
+      shared.away[member.id] = before.away;
+      throw error;
     }
   }
   const installed = db.prepare(
@@ -376,6 +407,7 @@ export function worldStore(db) {
     rate,
     setRate,
     saveShared,
+    settleAbsence,
     recordResult,
     publish,
     archive,

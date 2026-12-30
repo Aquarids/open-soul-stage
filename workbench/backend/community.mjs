@@ -5,6 +5,8 @@ import { serveAudio } from "./audio.mjs";
 import { community } from "../../src/modules/world/community.mjs";
 export function communityApi({
   onClockChange,
+  continuous,
+  settings,
   scenes: catalog,
   worlds,
   library,
@@ -42,6 +44,9 @@ export function communityApi({
     ORDER BY p.created DESC
   `);
   const profiles = () => roster.all(worlds.current().id);
+  const privateDialogue = db.prepare(
+    "SELECT created_at FROM messages WHERE profile_id=? AND role IN ('user','assistant') AND content_type='text' ORDER BY id DESC LIMIT 1",
+  );
   const model = db.prepare(
     "SELECT version,entry,route FROM avatar_models WHERE profile=?",
   );
@@ -55,12 +60,14 @@ export function communityApi({
   }
   const town = community({
     clock: worlds.now,
+    lastPrivateDialogue: (id) => privateDialogue.get(id)?.created_at,
     mood: store.affect,
     environment: world.environment,
     manager,
     mediaTools: screen.mediaTools,
     recordRead: screen.recordRead,
     layout,
+    townModel: catalog.town,
     db,
     worlds,
     profiles,
@@ -74,6 +81,9 @@ export function communityApi({
     client: () => (ready() ? soul.client() : null),
     sleeping: (id) => memory.sleeping(id),
     lastRest: memory.lastRest,
+    recordRest: memory.recordRest,
+    continuous,
+    settings,
     policy,
     ...lifeExtensions(runtime, world, memory),
     notify: (id, social) =>
@@ -159,6 +169,20 @@ export function communityApi({
   const api = async (req, res, next) => {
     const url = new URL(req.url, "http://localhost");
     const audioId = url.pathname.match(/^\/api\/community\/audio\/(\d+)$/)?.[1];
+    if (
+      url.pathname === "/api/community/presence" &&
+      req.method === "POST" &&
+      req.headers.origin === "http://" + req.headers.host
+    ) {
+      try {
+        worlds.syncDeviceZone(req.headers["x-user-time-zone"]);
+        const count = await town.checkIn();
+        return send({ count });
+      } catch (e) {
+        console.warn("[offline-life]", e.name);
+        return send({ error: "生活记录同步失败" }, 500);
+      }
+    }
     if (url.pathname !== "/api/community" && !audioId) return next();
     function send(data, status = 200, type = "application/json") {
       res.writeHead(status, {
@@ -244,11 +268,24 @@ export function communityApi({
           if (body.length > 8192) return send({}, 413);
         }
         const c = JSON.parse(body);
+        await town.settling();
         if (["table_open", "table_replace"].includes(c.op) && !ready())
           throw Error("请先配置灵魂的对话模型");
         if (c.save !== undefined && c.save !== worlds.current().id)
           throw Error("世界已切换，请刷新后重试");
         worlds.syncDeviceZone(req.headers["x-user-time-zone"]);
+        if (c.op === "input" && typeof c.text === "string" && c.text.trim()) {
+          if (c.channel === "world") await town.checkIn();
+          else {
+            const listener = worlds.shared.members.find(
+              (m) => m.id === c.id && !m.trip,
+            );
+            if (listener && (!c.room || listener.room === c.room)) {
+              const room = listener.room;
+              await town.checkIn((m) => m.room === room && !m.trip);
+            }
+          }
+        }
         if (c.op === "localWeather") {
           await world.followWeather(undefined, c.cityId, c.mode);
         } else if (c.op === "openSave" || c.op === "newSave") {

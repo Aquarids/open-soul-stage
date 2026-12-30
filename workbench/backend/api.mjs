@@ -361,6 +361,8 @@ export function workbenchApi(file, env) {
   });
   const community = communityApi({
     onClockChange: book.rearm,
+    continuous,
+    settings: settings.values,
     manager: management.client,
     screen,
     library: libraryAssets,

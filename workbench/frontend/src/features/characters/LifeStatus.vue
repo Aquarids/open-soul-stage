@@ -58,8 +58,19 @@ const time = (n: number) =>
         max="100"
       /><span>{{ n }}</span>
     </div>
+    <p v-if="life.sleepingMinutes != null">
+      已入睡　{{ time(life.sleepingMinutes) }}
+    </p>
     <p v-if="life.lastSleepMinutes != null">
       上次睡眠时长 {{ time(life.lastSleepMinutes) }}
+    </p>
+    <p v-if="life.minutesSinceMeal != null">
+      上次进食　{{ time(life.minutesSinceMeal)
+      }}{{ life.minutesSinceMeal ? "前" : "" }}
+    </p>
+    <p v-if="life.minutesSinceDrink != null">
+      上次喝水　{{ time(life.minutesSinceDrink)
+      }}{{ life.minutesSinceDrink ? "前" : "" }}
     </p>
     <p v-for="habit in life.typicalAroundNow" :key="habit.activity">
       有 {{ habit.days }} 天在 {{ habit.around }} 左右{{ habit.activity }}
@@ -86,7 +97,7 @@ const time = (n: number) =>
       <summary>最近做过的事</summary>
       <p v-for="e in life.recent" :key="e.title + e.minutesAgo">
         <small>{{ time(e.minutesAgo) }}{{ e.minutesAgo ? "前" : "" }}</small
-        >　{{ e.title }}
+        >　{{ e.title }}<small v-if="e.offline"> · 离线推演</small>
       </p>
     </details>
   </details>

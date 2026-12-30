@@ -7,6 +7,13 @@ import {
 import { narrativeSpec } from "./narrative.mjs";
 export const policies = {
   narrative: narrativeSpec,
+  npc: [
+    "场景与环境",
+    "NPC 出场与节奏",
+    "按世界时钟、天气、道路和人流调节路人、车辆的出现频率与停留时长。无需为每个 NPC 调用模型。",
+    { density: [0, 2], linger: [0.5, 2] },
+    { hour: 16, weather: "clear", routes: 8, active: 1 },
+  ],
   life: [
     "思考与互动",
     "生活感受",
@@ -187,7 +194,7 @@ export function policyContract(kind) {
     return (
       "只可编排环境事件，输入示例 " +
       JSON.stringify(narrativeSpec[4]) +
-      "。指定故事时返回 order 为候选 id 的有序子集，自主叙事时返回 places 为公共地点 id 的有序子集，空数组表示暂缓。可以按公开活动统计、时段、天气等条件筛选。delay 是30至720分钟的下一次观察间隔。不得指定角色、行动、情绪或写入记忆。"
+      "。指定故事时返回 order 为候选 id 的有序子集，自主叙事时返回 places 为公共地点 id 的有序子集，空数组表示暂缓。可依据到场和在途人数、公开活动、时段、天气等条件筛选。delay 是30至720分钟的常规观察间隔。现场变化或新剧情节点可提前触发观察。NPC 出场由天理按需判断。不得指定智能体的行动、情绪或写入记忆。"
     );
   const [, name, description, bounds, sample] = policies[kind];
   return (
@@ -256,6 +263,7 @@ const original = [
   ],
 ];
 export function coreWorlds(kind) {
+  if (kind === "npc") return ["3d"];
   return [
     "life",
     "schedule",

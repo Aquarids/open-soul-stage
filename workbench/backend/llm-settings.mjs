@@ -241,6 +241,13 @@ export function modelService(file, slot, env = {}, primary) {
     return { ...visible(current), ...status() };
   }
   function persist(next) {
+    if (
+      slot === "soul" &&
+      ["url", "model", "provider"].some((k) => next[k] !== current[k])
+    )
+      db.prepare(
+        "DELETE FROM general_settings WHERE name='offlineModel'",
+      ).run();
     db.prepare("INSERT OR REPLACE INTO llm_settings VALUES (?,?)").run(
       slot,
       JSON.stringify(next),

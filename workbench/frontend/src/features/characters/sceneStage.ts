@@ -5,6 +5,7 @@ import { assemble, sightLine, type Model } from "./assembly";
 import { sceneLight } from "./sceneLight";
 import { sceneFixtures } from "./fixtures";
 import { tabletop } from "./tabletop";
+import { townCrowd, type Crowd } from "./crowd";
 import { storyEffects } from "./storyEffects";
 import type { Environment, WorldNotice } from "./environment";
 import { cloudBank } from "./clouds";
@@ -134,6 +135,7 @@ export function sceneStage(
     minute = "";
   const lightning = new T.HemisphereLight(0xe2eeff, 0x91a6cd, 0);
   scene.add(lightning);
+  const extras = townCrowd(scene, model, geo, mats, signal);
   const narrative = storyEffects(scene, model);
   function atmosphere(
     world: Environment,
@@ -143,7 +145,9 @@ export function sceneStage(
     dim: boolean,
     quiet: boolean,
     events?: WorldNotice[],
+    crowd?: Crowd,
   ) {
+    extras(crowd, ms);
     if (!reduced) narrative(events, ms);
     const air = world.nature;
     const sky = air?.sky ?? world.weather;
