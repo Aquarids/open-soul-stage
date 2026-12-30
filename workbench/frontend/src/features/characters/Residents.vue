@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from "vue";
+import { poseAt } from "./dailyMotion";
 import LiveStage from "../avatar/LiveStage.vue";
 import { modelPath, outfitPath } from "../avatar/api";
 import { sceneStage, groundShadow } from "./sceneStage";
@@ -16,7 +17,15 @@ import { sampleObject } from "../../../../../src/modules/world/object-motion.mjs
 const props = defineProps<{
   members: Pick<
     Member,
-    "id" | "name" | "room" | "state" | "gesture" | "impulse" | "asleep" | "trip"
+    | "id"
+    | "name"
+    | "room"
+    | "state"
+    | "gesture"
+    | "impulse"
+    | "asleep"
+    | "trip"
+    | "life"
   >[];
   contacts: Town["contacts"];
   speaker?: string;
@@ -234,6 +243,15 @@ function attach(
         body.rotation.x = -impulse.pitch * 0.09;
         body.rotation.y += impulse.yaw * 0.23;
       }
+      const work = m.life?.activity;
+      const motion =
+        work?.started && !sample.moving && !m.asleep && !gesture
+          ? poseAt(work.kind, time)
+          : null;
+      if (motion && !entry.flat) {
+        body.rotation.x += motion.nod;
+        body.rotation.z += motion.tilt;
+      }
       const swing = sample.moving ? Math.sin(time * 9) * 0.47 : 0;
       for (const [key, bone] of Object.entries(bones)) {
         const part = key.slice(5),
@@ -245,10 +263,11 @@ function attach(
           bone.rotation.set(0, 0, 0);
         }
         if (part.startsWith("arm"))
-          bone.rotation.x =
-            -side * swing * 0.72 -
-            0.38 * sample.sit +
-            0.07 * Math.sin(time * 2);
+          bone.rotation.x = motion
+            ? -(side > 0 ? motion.right : motion.left)
+            : -side * swing * 0.72 -
+              0.38 * sample.sit +
+              0.07 * Math.sin(time * 2);
         if (part === "closed" || part === "eyes")
           bone.visible =
             (part === "closed") ===
@@ -313,6 +332,7 @@ defineExpose({ attach });
           a.look?.sheets?.map((v) => v.id).join(),
         ].join(':')
       "
+      :daily-task="members.find((m) => m.id === a.id)?.life?.activity"
       :scene-wind="wind"
       :asleep="members.find((m) => m.id === a.id)?.asleep"
       :world="a.look"

@@ -1,3 +1,4 @@
+import { activityMode } from "./activity.mjs";
 import { workOptions } from "./work.mjs";
 export function actionOptions(here, current, active, self) {
   const choices = workOptions(here.work);
@@ -87,7 +88,7 @@ export function actionOptions(here, current, active, self) {
         target: a.target,
       }),
       title: a.title,
-      minutes: a.minutes,
+      mode: activityMode(a),
       product: a.product,
     }));
   here.edibles = blocked.has("consume")

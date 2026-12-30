@@ -19,7 +19,7 @@ export function profileApi(store, getClient, services = {}) {
         id,
         "tool",
         JSON.stringify({ content }),
-        Date.now(),
+        store.now(),
         "system",
       );
       return { ...row, role: "system", content };
@@ -36,7 +36,7 @@ export function profileApi(store, getClient, services = {}) {
       session: crypto.randomUUID(),
       signal: new AbortController().signal,
       message: "",
-      created: Date.now(),
+      created: store.now(),
       timeZone: notes[0].zone,
       voice: false,
       thoughts: false,
@@ -358,7 +358,7 @@ export function profileApi(store, getClient, services = {}) {
           night: night === true,
           thoughts: thoughts === true,
           timeZone: typeof timeZone === "string" ? timeZone : "UTC",
-          created: Date.now(),
+          created: store.now(),
         });
         if (continuous === true) {
           services.continuous.finish(id, turn.failed);

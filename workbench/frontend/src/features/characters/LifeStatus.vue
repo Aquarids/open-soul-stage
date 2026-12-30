@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activityText } from "./dailyMotion";
 import { computed } from "vue";
 import type { Member } from "./community";
 const props = defineProps<{
@@ -31,9 +32,18 @@ const time = (n: number) =>
 <template>
   <details class="life">
     <summary>生活状态</summary>
-    <p v-if="life.activity">
-      {{ life.activity.started ? "" : "准备" }}{{ life.activity.name }} · 还需约
-      {{ time(life.activity.remainingMinutes) }}
+    <div v-if="life.activity" class="task">
+      <b>{{ life.activity.name }}</b>　{{ activityText(life.activity) }}
+      <progress
+        v-if="life.activity.progress != null"
+        :value="life.activity.progress"
+        max="1"
+      />
+      <small v-if="life.activity.phase">{{ life.activity.phase }}</small>
+      <small v-if="life.activity.reason">{{ life.activity.reason }}</small>
+    </div>
+    <p v-if="life.pausedActivity">
+      {{ life.pausedActivity.name }} · 已暂停，进度已保留
     </p>
     <small v-if="due !== undefined">{{
       due < 60000
@@ -82,6 +92,21 @@ const time = (n: number) =>
   </details>
 </template>
 <style scoped>
+.task {
+  font-size: 13px;
+  margin-top: 10px;
+}
+.task small {
+  display: block;
+  margin-top: 4px;
+}
+.task progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+  margin: 7px 0;
+}
 .life {
   background: #ffffff08;
   border: 1px solid var(--line);

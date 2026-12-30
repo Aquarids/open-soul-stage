@@ -71,6 +71,25 @@ export function worldStore(db) {
       weather: "clear",
     };
   const shared = loadShared();
+  const rate = () => shared.timeline?.rate ?? 1;
+  const now = () => {
+    const wall = Date.now(),
+      anchor = shared.timeline;
+    return anchor ? anchor.at + (wall - anchor.wall) * anchor.rate : wall;
+  };
+  function setRate(value) {
+    if (![1, 2, 5, 10, 30, 60].includes(value))
+      throw Error("不支持的世界时间倍率");
+    if (rate() === value) return;
+    const wall = Date.now(),
+      prior = shared.timeline;
+    shared.timeline = {
+      at: prior ? prior.at + (wall - prior.wall) * prior.rate : wall,
+      wall,
+      rate: value,
+    };
+    saveShared();
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS world_results(
  id INTEGER PRIMARY KEY,save INTEGER NOT NULL REFERENCES world_saves(id) ON DELETE CASCADE,
  actor TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,at INTEGER NOT NULL,kind TEXT NOT NULL,
@@ -353,6 +372,9 @@ export function worldStore(db) {
     flatState,
     shared,
     loadShared,
+    now,
+    rate,
+    setRate,
     saveShared,
     recordResult,
     publish,

@@ -36,6 +36,7 @@ import ActivityTablet from "./Tablet.vue";
 import CardTable from "./CardTable.vue";
 import TownStage from "./TownStage.vue";
 import ActionHistory from "./ActionHistory.vue";
+import { activityText } from "./dailyMotion";
 import LifeStatus from "./LifeStatus.vue";
 import { chatLocation, type Town } from "./community";
 import { deviceZone } from "./environment";
@@ -161,7 +162,7 @@ const subtitle = computed(() => {
     .find(
       (e) =>
         e.kind === "speech" &&
-        t.now - e.at < 9000 &&
+        t.now - e.at < 9000 * t.time.rate &&
         (e.channel === "world" || e.room === channel.value),
     );
   return e ? lineName(e) + "　" + e.text : "";
@@ -177,6 +178,33 @@ const bulletin = computed(() =>
           (mode.value === "跟随居民" ? me.value?.room : district.value),
     ),
 );
+const secondTick = ref(performance.now());
+const countdown = computed(() => {
+  const v = town.value,
+    e = bulletin.value;
+  if (!v || !e?.countdown || !v.running) return 0;
+  return Math.max(
+    0,
+    Math.ceil(
+      (e.until -
+        v.now -
+        Math.max(0, secondTick.value - v.received) * (v.time.rate ?? 1)) /
+        1000,
+    ),
+  );
+});
+let countdownTimer = 0;
+watch(
+  () => bulletin.value?.countdown,
+  (on) => {
+    clearInterval(countdownTimer);
+    if (on)
+      countdownTimer = window.setInterval(() => {
+        secondTick.value = performance.now();
+      }, 100);
+  },
+);
+onBeforeUnmount(() => clearInterval(countdownTimer));
 const viewName = computed(() => interior.value?.name ?? town.value?.map.title);
 const worldTime = computed(() => {
   const time = town.value?.time;
@@ -517,9 +545,9 @@ onBeforeUnmount(() => {
     <div class="hud" v-if="town">
       <button @click="toggle('菜单')" aria-label="世界菜单">
         <Menu :size="18" />{{ viewName
-        }}<time :title="town.time.local" aria-label="世界时间">{{
-          worldTime
-        }}</time
+        }}<time :title="town.time.local" aria-label="世界时间"
+          >{{ worldTime
+          }}{{ town.time.rate > 1 ? " · " + town.time.rate + "×" : "" }}</time
         ><i :class="{ on: town.running }"></i>
       </button>
       <button
@@ -531,10 +559,10 @@ onBeforeUnmount(() => {
       </button>
       <button @click="toggle('镜头')">
         <Camera :size="16" />{{ mode === "跟随居民" ? me?.name : mode }}
-        <span
-          v-if="mode === '跟随居民' && me?.life?.activity?.started"
-          class="doing"
-          >· {{ me.life.activity.name }}</span
+        <span v-if="mode === '跟随居民' && me?.life?.activity" class="doing"
+          >· {{ me.life.activity.name }}　{{
+            activityText(me.life.activity)
+          }}</span
         >
       </button>
       <button v-if="interior" @click="free()">
@@ -563,6 +591,12 @@ onBeforeUnmount(() => {
       <button @click="mute" :title="sound ? '静音' : '开启语音'">
         <component :is="sound ? Volume2 : VolumeX" :size="17" />
       </button>
+    </div>
+    <div
+      v-if="countdown > 0 && countdown <= 10 && !panel && !town?.table"
+      class="story-countdown"
+    >
+      {{ countdown }}
     </div>
     <details
       class="bulletin"
@@ -807,12 +841,32 @@ onBeforeUnmount(() => {
             </button>
           </details>
           <small v-if="town.running">暂停自主活动后可切换或新建存档。</small>
+          <strong>时间</strong>
+          <label
+            >世界时间倍率<select
+              :value="town.time.rate"
+              :disabled="pending"
+              @change="
+                request({
+                  op: 'timeRate',
+                  rate: Number(($event.target as HTMLSelectElement).value),
+                })
+              "
+            >
+              <option v-for="n in [1, 2, 5, 10, 30, 60]" :key="n" :value="n">
+                {{ n }}×{{ n === 1 ? " · 正常速度" : "" }}
+              </option>
+            </select></label
+          >
+          <small
+            >默认与现实同步。切换倍率保留已过去的时间。加速会让生活、睡眠和昼夜更快推进，也可能增加模型用量。</small
+          >
           <strong>自主活动</strong>
           <small
-            >开启后居民会自行安排活动和下次思考的时间。来信、活动结束或新的感受可以提前唤起。关闭页面后仍会调用灵魂模型并计费。</small
+            >开启后居民会自行安排活动和下次思考的时间。来信、活动结束或新的感受可以提前唤起。关闭页面后仍会调用灵魂模型并计费。暂停自主活动后，已开始的事项仍会在复核或完成时唤起角色。</small
           >
           <label
-            >空闲最短间隔<select
+            >空闲最短间隔（现实时间）<select
               :value="town.period"
               @change="
                 request({
@@ -969,7 +1023,7 @@ onBeforeUnmount(() => {
                 :life="me.life"
                 :due="
                   town.running && !me.asleep && !me.busy && !me.trip
-                    ? me.due - town.now
+                    ? (me.due - town.now) / town.time.rate
                     : undefined
                 "
               />
@@ -1241,6 +1295,25 @@ form,
 .hud i.on {
   background: #8de1bb;
 }
+.story-countdown {
+  position: absolute;
+  right: 6%;
+  top: 18%;
+  width: 1.8em;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  z-index: 3;
+  border-radius: 50%;
+  font:
+    italic clamp(42px, 6vw, 85px) Georgia,
+    serif;
+  color: #fff2c5;
+  background: #101731aa;
+  border: 1px solid #ffd7a0aa;
+  text-shadow: 0 0 13px #ffc677;
+  pointer-events: none;
+}
 .bulletin {
   position: absolute;
   z-index: 2;
@@ -1334,7 +1407,7 @@ small {
 .doing {
   color: var(--accent);
   white-space: nowrap;
-  max-width: 8em;
+  max-width: 16em;
   overflow: hidden;
   text-overflow: ellipsis;
 }

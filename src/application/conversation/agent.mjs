@@ -971,7 +971,7 @@ export async function stepAgent(
       }
     }
     changes = turn.affect;
-    ctx.affect = appraise(ctx.affect, changes);
+    ctx.affect = appraise(ctx.affect, changes, world?.clock?.now);
     const execute = () =>
       executePlan(plan, ctx, signal, services.skillTimeout).then(finish);
     if (event.defer && plan.defer) {
@@ -1102,7 +1102,7 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
         id,
         "tool",
         JSON.stringify({ content }),
-        Date.now(),
+        store.now(),
         "system",
       );
       event.push({ type: "input", row: { ...note, role: "system", content } });
@@ -1120,7 +1120,7 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
       store.context(id, 32),
       "user",
       event.message,
-      Date.now(),
+      store.now(),
       row.id,
       profile,
     );
@@ -1135,7 +1135,12 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
       .then((value) => {
         runtime?.fire(id, "afterReflex", "character", current);
         if (signal.aborted || seq !== serial) return;
-        const affect = perceive(store.affect(id), value, Date.now(), sensation);
+        const affect = perceive(
+          store.affect(id),
+          value,
+          store.now(),
+          sensation,
+        );
         store.saveAffect(id, affect);
         if (!value) return;
         const { bubble, ...reaction } = value;
@@ -1210,7 +1215,7 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
       const impulses = batch.map((r) => r.impulse).filter(Boolean);
       const ceiling = services.settings?.().speechLimit ?? 10;
       if (batch.length || speechBudget === undefined) {
-        const { energy, tension } = settle(store.affect(id));
+        const { energy, tension } = settle(store.affect(id), store.now());
         speechBudget = Math.round(
           services.growth?.policy?.(id, "dialogue", {
             limit: ceiling,
@@ -1290,7 +1295,7 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
         projects,
         blocked,
         seen,
-        affect: settle(store.affect(id)),
+        affect: settle(store.affect(id), store.now()),
         recent: store.recentState(id),
         release: (target) => initial.push({ type: "release", target }),
       };
@@ -1378,7 +1383,11 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
       await Promise.resolve();
       await waitForEnvironment();
       signal.throwIfAborted();
-      decision.affect = appraise(store.affect(id), decision.changes);
+      decision.affect = appraise(
+        store.affect(id),
+        decision.changes,
+        store.now(),
+      );
       const limit = ++steps >= Math.max(8, maxSpeech + 2);
       if (limit && !decision.wait)
         decision.events.push({
@@ -1455,7 +1464,7 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
         );
         if (!extra.speech) break;
         signal.throwIfAborted();
-        extra.affect = settle(store.affect(id));
+        extra.affect = settle(store.affect(id), store.now());
         const row = store.recordTurn(id, event, extra);
         const receipt = await Promise.resolve()
           .then(() => initial.deliver(row, signal))
@@ -1588,7 +1597,7 @@ export function characterAgents(store, services) {
               const state = perceive(
                 store.affect(id),
                 response,
-                Date.now(),
+                store.now(),
                 sensation,
               );
               store.saveAffect(id, state);
@@ -1596,7 +1605,7 @@ export function characterAgents(store, services) {
             },
             queued: () => agent.queue.length > 0,
             lastRest: services.memory?.lastRest?.(id),
-            affect: settle(store.affect?.(id)),
+            affect: settle(store.affect?.(id), store.now()),
             relationship: store.bond?.(
               id,
               services.settings?.().bondLimit ?? 3,
@@ -1615,7 +1624,10 @@ export function characterAgents(store, services) {
                 ?.map(({ text, kind, when }) => ({ text, kind, when })),
           });
           if (result?.affect && !signal.aborted)
-            store.saveAffect?.(id, appraise(store.affect?.(id), result.affect));
+            store.saveAffect?.(
+              id,
+              appraise(store.affect?.(id), result.affect, store.now()),
+            );
           if (result?.sleepFor !== undefined && !signal.aborted) {
             const status = commitSleep(
               id,
@@ -1647,7 +1659,7 @@ export function characterAgents(store, services) {
           store.context(id, 32),
           "user",
           event.message,
-          Date.now(),
+          store.now(),
           undefined,
           profile,
         );
@@ -1662,7 +1674,7 @@ export function characterAgents(store, services) {
         const affect = perceive(
           store.affect?.(id),
           impulse,
-          Date.now(),
+          store.now(),
           sensation,
         );
         store.saveAffect?.(id, affect);

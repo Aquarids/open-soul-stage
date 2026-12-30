@@ -66,7 +66,9 @@ function submit() {
             : town.running
               ? "演绎中"
               : "等待开启自主活动"
-        }}<template v-if="state.days">
+        }}<template v-if="state.startsOn && state.day === 0">
+          · {{ state.startsOn }} 开始</template
+        ><template v-else-if="state.days">
           · 第 {{ state.day }} / {{ state.days }} 天 · v{{
             state.version
           }}</template

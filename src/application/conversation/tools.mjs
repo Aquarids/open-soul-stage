@@ -131,7 +131,11 @@ function livingOptions(daily) {
     ...workOptions(daily.work).keys(),
     ...daily.sources.map((s) => s.op),
   ];
-  if (daily.current) actions.push("stop");
+  if (daily.current || daily.pausedActivity) actions.push("stop");
+  if (daily.activity?.started && !daily.pausedActivity) actions.push("pause");
+  if (daily.activity?.started && daily.activity.mode === "open")
+    actions.push("finish");
+  if (daily.canResume) actions.push("resume");
   if (daily.activities.length) actions.push("activity");
   if (daily.supplies.length) actions.push("collect");
   if (daily.edibles.length) actions.push("consume");

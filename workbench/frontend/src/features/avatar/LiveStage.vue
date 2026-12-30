@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { lifeClip } from "../characters/dailyMotion";
+import type { LivingTask } from "../characters/community";
 import { bindSideShoulder } from "../../../../../src/modules/avatar/motion/side-binding.mjs";
 
 import {
@@ -93,6 +95,7 @@ const dancing = ref(false),
 const props = defineProps<{
   url: string;
   resident?: boolean;
+  dailyTask?: LivingTask;
   spatialHeading?: {
     direction: "front" | "back" | "left" | "right";
     walking: boolean;
@@ -690,8 +693,12 @@ onMounted(async () => {
             : id === "dance"
               ? dancePose(rig.a, t)
               : sampleAction(rig, id, t);
-        const body =
-          heading?.walking && !assets.profile
+        const task = props.dailyTask ?? scene?.shared?.life?.activity;
+        const acting =
+          task?.started && !heading?.walking && !id && !props.asleep && moving;
+        const body = acting
+          ? customPose(rig, lifeClip(task.kind, frameTime / 1000), 0.5)
+          : heading?.walking && !assets.profile
             ? sampleAction(rig, "walk", heading.elapsed)
             : id === "walk" && idle?.mode === "crossing"
               ? ["near", "center"].includes(destination)

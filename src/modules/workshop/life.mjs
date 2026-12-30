@@ -36,12 +36,21 @@ export function lifeExtensions(runtime, world, memory) {
         })
         .flatMap((r) =>
           (r.activities ?? []).map(
-            ({ objectId, kind, title, minutes, product, productType }) => ({
+            ({
+              objectId,
+              kind,
+              title,
+              mode,
+              effort,
+              product,
+              productType,
+            }) => ({
               target: [r.id, objectId, kind].join(":"),
               objectId,
               kind,
               title,
-              minutes,
+              mode,
+              effort,
               ...(kind === "cook"
                 ? { product }
                 : kind === "prepare"

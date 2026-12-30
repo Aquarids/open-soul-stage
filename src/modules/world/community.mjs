@@ -1,3 +1,12 @@
+import { settle as settledMood } from "../behavior/affect.mjs";
+import {
+  activityView,
+  elapsed,
+  estimate,
+  nextReview,
+  planActivity,
+  startActivity,
+} from "./activity.mjs";
 import {
   identifyItems,
   makeItem,
@@ -84,6 +93,9 @@ const definition = tool(
       "accept",
       "decline",
       "stop",
+      "pause",
+      "resume",
+      "finish",
       "sleep",
       "wait",
     ),
@@ -119,6 +131,7 @@ export function community({
   initial,
   client,
   clock = Date.now,
+  mood = () => undefined,
   sleeping = () => false,
   lastRest,
   experience,
@@ -213,6 +226,106 @@ export function community({
     log(m, "抵达" + name, "visit");
   }
   const jobs = new Map();
+  const estimating = new Map();
+  const rate = () => worlds.rate?.() ?? 1;
+  function notifyTask(m, status, task, text, product) {
+    const outcome = {
+      status,
+      text,
+      activity: task?.title,
+      item: product?.name,
+      itemId: product?.id,
+      at: clock(),
+    };
+    (m.taskMessages ??= []).push(outcome);
+    m.due = clock();
+    delete m.responseFailures;
+  }
+  function review(m, task, now) {
+    task.reviewAt = nextReview(
+      task,
+      now,
+      character?.(m.id),
+      {
+        needs: m.life?.metrics ?? {},
+        affect: settledMood(mood(m.id), now),
+        interruptions: task.interruptions ?? 0,
+      },
+      rate(),
+    );
+    task.interruptions = 0;
+  }
+  function begin(m, task, at) {
+    startActivity(task, at);
+    if (task.mode === "open") review(m, task, at);
+    log(m, (task.elapsed ? "继续" : "开始") + task.title);
+  }
+  function adjudicate(m, task, context) {
+    if (
+      task.mode === "open" ||
+      task.kind === "drink" ||
+      task.kind === "obtain" ||
+      !manager
+    )
+      return;
+    const client = manager();
+    if (!client?.tools) return;
+    const ctrl = new AbortController();
+    estimating.set(task, ctrl);
+    task.estimating = true;
+    const current = () =>
+      lookup(m.id) === m && m.activity === task && !ctrl.signal.aborted;
+    void estimate(
+      client,
+      task,
+      context,
+      AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
+    )
+      .then((decision) => {
+        if (!current()) return;
+        if (task.started && task.end <= clock()) return;
+        Object.assign(task, decision);
+        task.end = task.start + task.seconds * 1000;
+        console.info("[activity-estimate]", m.id, task.kind, task.seconds);
+      })
+      .catch((error) => {
+        if (current())
+          console.warn(
+            "[activity-estimate]",
+            m.id,
+            task.kind,
+            "local",
+            error.name,
+          );
+      })
+      .finally(() => {
+        estimating.delete(task);
+        if (current()) {
+          delete task.estimating;
+          save();
+        }
+      });
+  }
+  function cancelEstimate(task) {
+    estimating.get(task)?.abort();
+    estimating.delete(task);
+    delete task.estimating;
+  }
+  function activityContext(m, option, fixture) {
+    const needs = m.life?.metrics ?? {};
+    return {
+      place: scene(m.room).title,
+      fixture,
+      fixtures: objects(m),
+      experience: m.life?.practice?.[option.kind] ?? 0,
+      inventory: m.bag,
+      needs,
+      temperature: environment.observation().localWeather?.temp,
+      weather: state.weather,
+      setting: worlds.context().setting,
+      random: Math.random,
+    };
+  }
   let agents;
   const lookup = (id) => state.members.find((m) => m.id === id);
   const actor = (id) => {
@@ -250,6 +363,7 @@ export function community({
       : [];
   };
   const story = director({
+    assets: tableModules,
     worlds,
     clock,
     zone,
@@ -329,6 +443,19 @@ export function community({
           (listeners ? listeners.includes(a.id) : same(a, m))),
     );
     row.audience = audience.map((a) => a.id);
+    if (kind === "speech")
+      for (const listener of audience) {
+        if (listener !== m && listener.activity?.mode === "open") {
+          const task = listener.activity;
+          task.interruptions = (task.interruptions ?? 0) + 1;
+          if (task.reviewAt)
+            task.reviewAt = Math.min(
+              task.reviewAt,
+              clock() +
+                Math.max(30000 * rate(), (task.reviewAt - clock()) * 0.75),
+            );
+        }
+      }
     if (
       kind === "environment" ||
       (kind === "speech" &&
@@ -464,6 +591,7 @@ export function community({
   function interruptActivity(m) {
     if (!m.activity) return;
     const { title, kind } = m.activity;
+    cancelEstimate(m.activity);
     delete m.activity;
     log(m, "停下了" + title, "action", undefined, {
       result: "interrupted",
@@ -891,6 +1019,7 @@ export function community({
       if (!(e instanceof ObjectStateError)) throw e;
       worlds.recordResult(m, clock(), "failed", e.message, { op: "acquire" });
       m.feedback = { op: "acquire", reason: e.message };
+      notifyTask(m, "failed", null, e.message);
       m.due = clock();
       console.info("[world-replan]", m.id, "acquire", e.message);
     }
@@ -1053,21 +1182,38 @@ export function community({
         result: op,
         detail: { item, amount },
       });
-    } else if (op === "activity") {
+    } else if (op === "activity" || op === "resume") {
       ready(m);
-      const option = menu(m).find((v) => v.target === target);
+      const paused = op === "resume" ? m.pausedTask : null;
+      if (op === "resume")
+        requireAction(
+          paused && paused.room === m.room && !m.activity,
+          "需要先回到原地点，再恢复这项活动。",
+        );
+      const option = menu(m).find(
+        (v) => v.target === (paused?.target ?? target),
+      );
       if (!option) throw new ObjectStateError("该活动或物件当前不可用");
-      if (m.activity?.target === target)
+      requireAction(
+        !blocked.includes(option.kind) && !blocked.includes("activity"),
+        "世界规则已改变，这项活动当前不可用",
+      );
+      if (!paused && m.pausedTask?.target === target)
+        throw new ObjectStateError("该活动已暂停，可以恢复或放弃。");
+      if (m.activity?.target === option.target)
         throw new ObjectStateError("这项活动正在进行，不需要重新开始");
       const fixture = objects(m).find((o) => o.uid === option.objectId);
+      const context = activityContext(m, option, fixture);
+      const task = paused ?? planActivity(option, c, context);
       const operation =
         option.kind === "rest" && fixture.actions.includes("sit")
           ? "sit"
           : "approach";
       const present =
-        operation === "approach" &&
-        m.target === option.objectId &&
-        distance(m.state.pose.position, fixture.approach) < 0.05;
+        (operation === "sit" && m.state.pose.seated === option.objectId) ||
+        (operation === "approach" &&
+          m.target === option.objectId &&
+          distance(m.state.pose.position, fixture.approach) < 0.05);
       if (!present)
         perform(m, { op: "use", operation, target: option.objectId });
       else {
@@ -1075,22 +1221,44 @@ export function community({
         m.epoch++;
       }
       const start = present ? now : m.state.motion.end;
-      const duration =
-        option.kind !== "obtain" && Number.isFinite(c.durationMinutes)
-          ? Math.min(180, Math.max(1, c.durationMinutes))
-          : option.minutes;
-      m.activity = {
-        ...option,
-        start,
-        started: present,
-        end: start + duration * 60000,
-        room: m.room,
-      };
+      m.activity = task;
+      task.room = m.room;
+      task.start = start;
+      task.started = false;
+      if (task.mode === "finite")
+        task.end = start + task.seconds * 1000 - task.elapsed;
+      if (paused) delete m.pausedTask;
+      else adjudicate(m, task, context);
       delete m.lastApproach;
-      if (present) log(m, "开始" + option.title);
+      if (present) begin(m, task, now);
+    } else if (op === "pause") {
+      ready(m);
+      requireAction(
+        m.activity?.started && !m.pausedTask,
+        "没有正在进行的活动，或已有一项暂停的活动",
+      );
+      const task = m.activity;
+      cancelEstimate(task);
+      task.elapsed = elapsed(task, now);
+      task.started = false;
+      delete task.reviewAt;
+      delete task.end;
+      m.pausedTask = task;
+      delete m.activity;
+      m.epoch++;
+      log(m, "暂停了" + task.title);
+    } else if (op === "finish") {
+      requireAction(
+        m.activity?.started && m.activity.mode === "open",
+        "只有开放活动可以主动完成。",
+      );
+      complete(m, now);
     } else if (op === "stop") {
-      if (!m.activity) throw new ObjectStateError("没有正在进行的日常活动");
-      interruptActivity(m);
+      if (m.activity) interruptActivity(m);
+      else if (m.pausedTask) {
+        log(m, "放弃了" + m.pausedTask.title);
+        delete m.pausedTask;
+      } else throw new ObjectStateError("没有正在进行的日常活动");
       m.epoch++;
     } else if (op === "face") {
       ready(m);
@@ -1226,6 +1394,73 @@ export function community({
     }
     if (text && op !== "travel") log(m, text, "speech", undefined, c);
   }
+  function complete(a, now) {
+    const task = a.activity;
+    cancelEstimate(task);
+    delete a.activity;
+    if (task.room === a.room && !sleeping(a.id)) {
+      const fixture = scene(a.room).objects?.find(
+        (v) => v.uid === task.objectId,
+      );
+      const blocked = worlds.pack().world.blockedActions;
+      if (
+        !fixture ||
+        blocked.some((k) =>
+          ["activity", "use", task.kind, task.method].includes(k),
+        )
+      ) {
+        const reason = task.title + "未完成，地点或活动条件已经改变";
+        worlds.recordResult(a, now, "failed", reason, { activity: task.kind });
+        notifyTask(a, "failed", task, reason);
+        a.epoch++;
+        return;
+      }
+      const duration = elapsed(task, Math.min(now, task.end ?? now));
+      const product = task.product
+        ? receive(a, task.product, task.productType)
+        : undefined;
+      if (task.method === "collect") {
+        const v = (values(a.room)[task.objectId] ??= {});
+        v.claimed = [...(v.stockDay === day() ? (v.claimed ?? []) : []), a.id];
+        v.stockDay = day();
+      }
+      const title =
+        task.method === "collect"
+          ? "买到了" + task.product
+          : task.product
+            ? "做好了" + task.product
+            : task.kind === "drink"
+              ? "接水喝了"
+              : task.title + "结束";
+      const practice = (a.life.practice ??= {});
+      practice[task.kind] = (practice[task.kind] ?? 0) + 1;
+      note(a, task.kind, title, {
+        amount: task.amount,
+        minutes: duration / 60000,
+      });
+      log(a, title, "action", undefined, {
+        result: "activity",
+        detail: {
+          itemId: product?.id,
+          activity: task.kind,
+          seconds: Math.round(duration / 1000),
+          intent: task.intent,
+          reason: task.reason,
+        },
+      });
+      if (task.kind === "read")
+        recordRead?.(
+          a.id,
+          rooms().find((r) => r.id === a.room)?.name +
+            " · " +
+            (scene(a.room).objects.find((o) => o.uid === task.objectId)?.name ??
+              task.title),
+          duration / 60000,
+        );
+      notifyTask(a, "completed", task, title, product);
+      a.epoch++;
+    }
+  }
   function settle() {
     let changed = false;
     const now = clock();
@@ -1283,10 +1518,12 @@ export function community({
             detail: { itemId: item.id },
           });
           note(a, "collect", "取得" + pending.item);
+          notifyTask(a, "collected", null, "收到了" + pending.item, item);
           if (!pendingInput(a)) a.due = Math.min(a.due, now);
         } else if (pending.kind === "drink") {
           note(a, "drink", "喝了水");
           log(a, "喝了水");
+          notifyTask(a, "completed", null, "喝了水");
         } else if (pending.kind === "walk" || pending.kind === "approach") {
           note(a, "walk", "走动");
           if (pending.kind === "approach" && !a.activity) {
@@ -1320,54 +1557,31 @@ export function community({
           });
         }
         if (a.activity && !a.activity.started) {
-          a.activity.started = true;
-          log(a, "开始" + a.activity.title);
+          begin(a, a.activity, pending.at);
         }
         delete a.pending;
         if (pending.take) resumeAcquisition(a, () => perform(a, pending.take));
       }
-      if (a.activity && a.activity.end <= now) {
-        const task = a.activity;
-        delete a.activity;
-        if (task.room === a.room && !sleeping(a.id)) {
-          const product = task.product
-            ? receive(a, task.product, task.productType)
-            : undefined;
-          if (task.method === "collect") {
-            const v = (values(a.room)[task.objectId] ??= {});
-            v.claimed = [
-              ...(v.stockDay === day() ? (v.claimed ?? []) : []),
-              a.id,
-            ];
-            v.stockDay = day();
-          }
-          const title =
-            task.method === "collect"
-              ? "买到了" + task.product
-              : task.product
-                ? "做好了" + task.product
-                : task.kind === "drink"
-                  ? "接水喝了"
-                  : task.title + "结束";
-          note(a, task.kind, title, {
-            minutes: (task.end - task.start) / 60000,
-          });
-          log(a, title, "action", undefined, {
-            result: "activity",
-            detail: { itemId: product?.id, activity: task.kind },
-          });
-          if (task.kind === "read")
-            recordRead?.(
-              a.id,
-              rooms().find((r) => r.id === a.room)?.name +
-                " · " +
-                (scene(a.room).objects.find((o) => o.uid === task.objectId)
-                  ?.name ?? task.title),
-              (task.end - task.start) / 60000,
-            );
-          a.due = now;
-          a.epoch++;
-        }
+      if (a.activity?.estimating && !estimating.has(a.activity)) {
+        delete a.activity.estimating;
+        changed = true;
+      }
+      if (
+        a.activity?.started &&
+        a.activity.mode === "open" &&
+        a.activity.reviewAt <= now
+      ) {
+        delete a.activity.reviewAt;
+        notifyTask(
+          a,
+          "review",
+          a.activity,
+          "根据当前感受决定是否继续" + a.activity.title,
+        );
+        changed = true;
+      }
+      if (a.activity?.started && a.activity.end <= now) {
+        complete(a, now);
         changed = true;
       }
     }
@@ -1392,7 +1606,7 @@ export function community({
       realm: worlds.context(),
       time: localClock(),
       ...environment.observation(),
-      notices: story.notices(m),
+      notices: story.notices(m).map(({ show, ...notice }) => notice),
       lightsOff: !m.trip && !!state.lightsOff?.[m.room],
       place: rooms().find((r) => r.id === m.room),
       places: rooms().filter(
@@ -1479,7 +1693,9 @@ export function community({
     return chain.length < 9 && chain.filter((v) => v.actor === m.id).length < 4;
   }
   const pendingInput = (m) =>
-    !!m.continuation || m.inbox?.some((e) => direct(m, e));
+    !!m.continuation ||
+    !!m.taskMessages?.length ||
+    m.inbox?.some((e) => direct(m, e));
   function join(p) {
     const { id } = p;
     const prior = initial?.(id);
@@ -1617,6 +1833,7 @@ export function community({
         feedback: undefined,
         goal: undefined,
         inbox: undefined,
+        taskMessages: undefined,
         busy: jobs.has(m.id),
         responding: !!pendingInput(m),
         asleep: sleeping(m.id),
@@ -1699,7 +1916,10 @@ export function community({
       );
       state.period = c.seconds;
       for (const a of state.members)
-        if (!pendingInput(a)) a.due = clock() + c.seconds * 1000;
+        if (!pendingInput(a)) a.due = clock() + c.seconds * 1000 * rate();
+    } else if (c.op === "timeRate") {
+      environment.setRate(c.rate);
+      return;
     } else if (c.op === "timezone") {
       environment.setZone(c.zone);
       return;
@@ -1788,10 +2008,11 @@ export function community({
       if (!state.running && !responding) return;
       startedThrough = m.inbox?.at(-1)?.n ?? 0;
       const epoch = m.epoch;
+      const updates = m.taskMessages?.slice() ?? [];
       refreshLife(m, clock(), true);
 
       m.last = clock();
-      m.due = m.last + state.period * 1000;
+      m.due = m.last + state.period * 1000 * rate();
       const since = Math.max(m.last - conversationWindow, lastRest?.until ?? 0);
       let correction;
       const lookedUp = [];
@@ -1804,6 +2025,7 @@ export function community({
         if (lookedUp.length) here.lookupResults = lookedUp;
         here.table = tables.context(m.id);
         here.life = lifeView(m, clock(), zone());
+        if (updates.length) here.activityUpdates = updates;
         here.sources = supply.routes(m);
         here.activities = menu(m, here.objects);
         here.edibles = edibles(m);
@@ -1930,7 +2152,9 @@ export function community({
           m.target,
         );
         here.work = progress(m, here.objects);
-        here.activities = here.activities.slice(0, 12);
+        here.activities = here.activities
+          .filter((v) => v.target !== m.pausedTask?.target)
+          .slice(0, 12);
         const options = actionOptions(here, m.target, m.activity?.target, m.id);
         const availableTools = [
           ...definition.parameters.properties.op.enum,
@@ -1943,7 +2167,16 @@ export function community({
               (justWoke ||
                 (!atHome(m) && here.realm.blockedActions.includes("travel")))
             ) &&
-            !(op === "stop" && !m.activity),
+            !(op === "stop" && !m.activity && !m.pausedTask) &&
+            !(op === "pause" && (!m.activity?.started || m.pausedTask)) &&
+            !(
+              op === "resume" &&
+              (m.activity || m.pausedTask?.room !== m.room)
+            ) &&
+            !(
+              op === "finish" &&
+              (!m.activity?.started || m.activity.mode !== "open")
+            ),
         );
         const targets = [
           ...new Set([
@@ -2174,14 +2407,46 @@ export function community({
           continue;
         }
 
+        if (updates.length) m.taskMessages.splice(0, updates.length);
+        if (
+          m.activity?.mode === "open" &&
+          m.activity.started &&
+          m.activity.reviewAt == null
+        )
+          review(m, m.activity, clock());
         if (!newer())
-          m.due = nextDecision(m, action, clock(), state.period, policy);
+          m.due = nextDecision(
+            m,
+            action,
+            clock(),
+            state.period * rate(),
+            policy,
+          );
         delete m.continuation;
         delete m.goal;
         if (
-          (action.next === "continue" || action.op === "skill") &&
-          !["say", "wait", "sleep", "activity", "visit"].includes(action.op) &&
-          continuation < 2 &&
+          (action.next === "continue" ||
+            action.op === "skill" ||
+            (action.op === "say" &&
+              heard?.actor === "user" &&
+              (action.contribution === "commit" ||
+                action.plans?.some((p) => p.state === "active"))) ||
+            (["travel", "walk"].includes(action.op) &&
+              m.life.plans.some((p) => p.state === "active")) ||
+            (action.op === "use" &&
+              action.operation === "approach" &&
+              m.life.plans.some((p) => p.state === "active"))) &&
+          ![
+            "wait",
+            "sleep",
+            "activity",
+            "visit",
+            "pause",
+            "resume",
+            "finish",
+            "stop",
+          ].includes(action.op) &&
+          continuation < 4 &&
           !newer()
         ) {
           m.continuation = continuation + 1;
@@ -2296,13 +2561,22 @@ export function community({
       return {
         sources: supply.routes(m),
         feedback: m.feedback?.op === "acquire" ? m.feedback.reason : undefined,
+        activity: activityView(m.activity, clock()),
+        pausedActivity: activityView(m.pausedTask, clock(), true),
+        canResume: !m.activity && m.pausedTask?.room === m.room,
         current: m.activity?.title,
         bag: bagNames(m),
         work: progress(m, fixtures),
         peers: state.members
           .filter((a) => a !== m && same(m, a) && !sleeping(a.id))
           .map(({ id, name }) => ({ id, name })),
-        activities: menu(m).slice(0, 12),
+        activities: menu(m)
+          .filter(
+            (v) =>
+              v.target !== m.activity?.target &&
+              v.target !== m.pausedTask?.target,
+          )
+          .slice(0, 12),
         edibles: edibles(m),
         surfaces: fixtures
           .filter((o) => o.placed)
@@ -2346,6 +2620,9 @@ export function community({
           "submit_item",
           "collect",
           "activity",
+          "finish",
+          "pause",
+          "resume",
           "stop",
           "consume",
           "place_item",
@@ -2378,6 +2655,8 @@ export function community({
                   item,
                   itemId,
                   durationMinutes,
+                  intent: call.intent,
+                  pace: call.pace,
                   amount: call.amount,
                 };
         requireAction(
@@ -2387,7 +2666,7 @@ export function community({
         dispatch(id, { ...action, plans: call.plans });
       }
       if (state.running && !pendingInput(m)) {
-        m.due = nextDecision(m, call, clock(), state.period, policy);
+        m.due = nextDecision(m, call, clock(), state.period * rate(), policy);
       }
       save();
     },
@@ -2422,6 +2701,7 @@ export function community({
       delete m.conversationOrigin;
       delete m.replyChannel;
       m.inbox = [];
+      m.taskMessages = [];
       delete m.gesture;
       delete m.impulse;
       m.requests = [];
@@ -2461,6 +2741,7 @@ export function community({
           name: a.name,
           room: a.room,
           state: actorFrame(a),
+          life: { activity: activityView(a.activity, clock()) },
           gesture: a.gesture,
           impulse: a.impulse,
           asleep: sleeping(a.id),
@@ -2538,6 +2819,7 @@ export function community({
     close: () => {
       story.cancel();
       for (const job of jobs.values()) job.abort();
+      for (const ctrl of estimating.values()) ctrl.abort();
     },
   };
 }

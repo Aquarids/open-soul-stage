@@ -34,7 +34,7 @@ export const permissions = [
 export const contract =
   "开发一个 SoulStage 扩展。通过工具提交，字段为 name 中文名、description 中文用途、scope(character 或 world 或 shared)、keywords(1-16个中文触发词、同义词或运算符组成的数组)、events(订阅数组)、permissions(最少所需权限数组)、usage(调用示例和语义，80字内)、defaults(可编辑默认参数对象)、body(可直接执行的 JS 函数体字符串，最多6000字符)。不要注释，不用 Markdown。不输出函数包装。仅使用纯 JS 和 input，禁止 eval、Function、模块、随机、时钟、网络、文件、宿主。禁止示例硬编码。事件可用 " +
   events.join(",") +
-  "。life 权限允许在 onLife 读取已完成的 input.life={kind,amount,minutes}，kind 包括 meal、snack、drink、walk、rest、read、work、wash、cook、sleep、wake。opportunities 事件可用 life 和 objects 权限在活动地点提供 activities 数组，各项 {objectId,kind,title,minutes}，kind=rest/read/work/wash/cook/drink/prepare。cook 还需 product 食物名称；prepare 须指定 product 和 productType (meal、snack、drink)，只制作入包，不自行食用。仅提议，角色选择并到达现场、活动结束后才生效。" +
+  "。life 权限允许在 onLife 读取已完成的 input.life={kind,amount,minutes}，kind 包括 meal、snack、drink、walk、rest、read、work、wash、cook、sleep、wake。opportunities 事件可用 life 和 objects 权限在活动地点提供 activities 数组，各项 {objectId,kind,title,mode,effort}，mode=finite 有完成条件或 open 自主决定结束，effort 为相对工作量，kind=rest/read/work/wash/cook/drink/prepare。cook 还需 product 食物名称；prepare 须指定 product 和 productType (meal、snack、drink)，只制作入包，不自行食用。仅提议，角色选择并到达现场、活动结束后才生效。" +
   "。invoke 是主动调用技能，input.query 是短字符串，返回 answer 字符串。其他事件为被动系统/感知/钩子。状态初始为空对象，首次 tick 的 elapsedMinutes=0，之后按真实增量（含小数分钟）更新。input.now 为毫秒时间戳，input.event 是事件名，input.loop 为 character 或 world，input.config 是默认参数与用户配置的合并结果。onSocial 需要 social 权限，仅提供共享世界在场事件 input.social={kind,actor,name,self,place}，kind 为 speech、gift 或 visit，不含对话正文。onActivity 提供 input.activity={name,op,actor,winner,count}。可选 input.skill 是被调用技能名，input.objectId 是 onUse 的物体ID。没有用户消息和聊天历史。扩展函数应返回对象。无变化可返回 {}。权限：storage 允许读取 input.state 和返回 state 对象整体替换持久状态；senses 允许返回 senses 数组（至多3条简短中文客观感受，不替角色决定行为），可附带 metrics 数值字典供检查；environment 提供 input.environment={indoor,weather,temp,feels,windMs,hour,asleep,location}，气象数值可能为null，气温是室外实况；objects 提供 input.objects 数组，元素为 {id,name,kind}，可返回 conditions 字典（物体id映射至剩余完好度数值0-100）；render 允许返回 effect={kind:'dust'或'leaves'或'sparkles'或'petals',seconds:2至10}。返回字段只能是 answer、state、senses、metrics、conditions、effect，均可选。只在相应事件返回有效结果，不在 beforeThink 重复累加时间。不要请求其他权限。";
 const dict = (x) => x && typeof x === "object" && !Array.isArray(x);
 function check(ok, reason) {
@@ -175,9 +175,12 @@ export function executeExtension(spec, input) {
             typeof a.title === "string" &&
             a.title.trim() &&
             a.title.length <= 40 &&
-            Number.isFinite(a.minutes) &&
-            a.minutes >= 1 &&
-            a.minutes <= 180 &&
+            (a.mode === undefined ||
+              a.mode === "finite" ||
+              (["read", "rest", "work"].includes(a.kind) &&
+                a.mode === "open")) &&
+            (a.effort === undefined ||
+              (Number.isFinite(a.effort) && a.effort > 0 && a.effort <= 10)) &&
             (a.kind !== "prepare" ||
               ["meal", "snack", "drink"].includes(a.productType)) &&
             (!["cook", "prepare"].includes(a.kind) ||

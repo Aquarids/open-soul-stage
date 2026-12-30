@@ -81,7 +81,7 @@ export function continuousRunner(store, agents, services) {
         offline: true,
         wardrobe,
         message: "",
-        created: Date.now(),
+        created: store.now(),
         timeZone: world.snapshot(id).clock.zone,
         session: crypto.randomUUID(),
         signal: new AbortController().signal,

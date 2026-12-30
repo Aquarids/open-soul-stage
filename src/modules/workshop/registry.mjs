@@ -100,6 +100,60 @@ export function readAddon(input) {
   if (entry === "asset")
     check(supported(spec).length === 1, "素材只属于一个世界");
   if (!Object.hasOwn(nativeEntries, id)) {
+    if (entry === "asset" && input.layout === "fireworks") {
+      const { period, palette, shells } = input.theme ?? {};
+      check(
+        !input.body &&
+          !Object.keys(requires).length &&
+          supported(spec)[0] === "3d",
+        "烟花素材只适用于三维世界",
+      );
+      check(
+        Array.isArray(palette) &&
+          palette.length > 0 &&
+          palette.length <= 16 &&
+          palette.every(
+            (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v),
+          ),
+        "烟花配色无效",
+      );
+      check(
+        Number.isFinite(period) &&
+          period >= 2 &&
+          period <= 120 &&
+          Array.isArray(shells) &&
+          shells.length > 0 &&
+          shells.length <= 32 &&
+          shells.every((row) => {
+            if (
+              !Array.isArray(row) ||
+              row.length !== 7 ||
+              !row.slice(0, 6).every(Number.isFinite)
+            )
+              return false;
+            const [t, x, y, z, r, index, style] = row;
+            return (
+              t >= 0 &&
+              t < period &&
+              Math.abs(x) <= 50 &&
+              Math.abs(z) <= 50 &&
+              y > 0 &&
+              y <= 50 &&
+              r > 0 &&
+              r <= 12 &&
+              Number.isInteger(index) &&
+              !!palette[index] &&
+              ["peony", "willow", "ring"].includes(style)
+            );
+          }),
+        "烟花轨迹或绽放方式无效",
+      );
+      return canonical({
+        ...spec,
+        layout: input.layout,
+        theme: { period, palette, shells },
+      });
+    }
     if (entry === "asset" && input.layout === "screen") {
       check(
         !Object.keys(requires).length && !input.body,

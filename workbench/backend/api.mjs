@@ -61,7 +61,7 @@ import { worldStore } from "../../src/adapters/persistence/worlds.mjs";
 import { documentApi } from "./documents.mjs";
 
 export function workbenchApi(file, env) {
-  const store = openProfiles(file);
+  const store = openProfiles(file, () => worlds.now());
   assetIndex(store.db);
   const worlds = worldStore(store.db);
   const scenes = sceneCatalog(store.db, file, worlds);
@@ -102,6 +102,7 @@ export function workbenchApi(file, env) {
   const ready = () =>
     requiredModels.every((slot) => services[slot].status().available);
   const growth = growthService(code, evolution, {
+    now: worlds.now,
     dimension: space.mode,
     allowed: worlds.allowed,
     storage: store.db,
@@ -154,7 +155,7 @@ export function workbenchApi(file, env) {
   });
   loadCode(growth, directory);
   const initialize = initialization(growth, availability);
-  const book = notebook(store.db);
+  const book = notebook(store.db, { now: worlds.now, rate: worlds.rate });
   const library = musicLibrary(store.db);
   const settings = generalSettings(store.db, (input) => {
     if (input.memoryMiB !== undefined) memory.enforce();
@@ -162,6 +163,7 @@ export function workbenchApi(file, env) {
   const continuous = continuousControl(store.db);
   const beds = sleepArt(store.db, models);
   const memory = characterMemory(store, {
+    now: worlds.now,
     growth,
     onSleep: (id) => {
       const s = growth.workshop.sessions.snapshot(id);
@@ -358,6 +360,7 @@ export function workbenchApi(file, env) {
     confirmed: (id) => store.confirmed(id),
   });
   const community = communityApi({
+    onClockChange: book.rearm,
     manager: management.client,
     screen,
     library: libraryAssets,

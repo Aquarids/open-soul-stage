@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-export function notebook(db, { now = Date.now, grace = 1200 } = {}) {
+export function notebook(
+  db,
+  { now = Date.now, rate = () => 1, grace = 1200 } = {},
+) {
   db.exec(`CREATE TABLE IF NOT EXISTS reminders(
  id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
  task TEXT NOT NULL, reason TEXT NOT NULL, due INTEGER NOT NULL, zone TEXT NOT NULL,
@@ -23,7 +26,7 @@ export function notebook(db, { now = Date.now, grace = 1200 } = {}) {
     if (!row) return;
     timer = setTimeout(
       fire,
-      Math.max(1, Math.min(2147483000, row.due + grace - now())),
+      Math.max(1, Math.min(2147483000, (row.due + grace - now()) / rate())),
     );
     timer.unref?.();
   }
@@ -59,6 +62,7 @@ export function notebook(db, { now = Date.now, grace = 1200 } = {}) {
   return {
     list,
     take,
+    rearm: arm,
     start(run) {
       dispatch = run;
       arm();

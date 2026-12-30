@@ -3,6 +3,21 @@ import type {
   Fixture,
   Point,
 } from "../../../../../src/modules/world/object-motion.mjs";
+export type LivingTask = {
+  kind: string;
+  name: string;
+  mode: "open" | "finite";
+  paused: boolean;
+  started: boolean;
+  phase?: string;
+  intent?: string;
+  reason?: string;
+  estimating: boolean;
+  remainingSeconds?: number;
+  elapsedSeconds: number;
+  progress?: number;
+  reviewInSeconds?: number;
+};
 export type Member = {
   life?: {
     senses: string[];
@@ -24,7 +39,8 @@ export type Member = {
       progress?: string;
     }[];
     typicalAroundNow: { activity: string; around: string; days: number }[];
-    activity?: { name: string; started: boolean; remainingMinutes: number };
+    activity?: LivingTask;
+    pausedActivity?: LivingTask;
     recent: { title: string; minutesAgo: number }[];
     lastSleepMinutes?: number;
     minutesSinceMeal?: number;
@@ -62,6 +78,7 @@ export type Town = import("./environment").Environment & {
     intensity: "gentle" | "normal" | "busy";
     id?: string;
     name?: string;
+    startsOn?: string;
     day?: number;
     days?: number;
     version?: string;
@@ -108,6 +125,7 @@ export type Town = import("./environment").Environment & {
   received: number;
   time: {
     now: number;
+    rate: number;
     zone: string;
     local: string;
     period: string;

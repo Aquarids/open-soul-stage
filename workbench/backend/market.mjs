@@ -273,6 +273,19 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
       );
       if (meta.type === "story") {
         for (const [id, min] of Object.entries(meta.requires)) {
+          if (meta.story.beats.some((b) => b.asset === id)) {
+            const asset = growth.workshop
+              .available()
+              .find(
+                (a) =>
+                  a.id === id &&
+                  a.entry === "asset" &&
+                  a.layout === "fireworks",
+              );
+            if (!asset || compareVersions(asset.version, min) < 0)
+              throw Error("请安装并启用故事素材 " + id + " v" + min);
+            continue;
+          }
           const dep = JSON.parse(find(id)?.meta ?? "null");
           if (
             !dep ||
@@ -588,5 +601,14 @@ export function assetLibrary({ store, file, voice, worlds }, growth) {
     headers(addon);
     await writePackage(file, owner, res, { addon, location });
   }
-  return { info, install, use, share, find, nativeBranch };
+  async function installEffect(source, dep, updated, min) {
+    const prior = growth.workshop.info().installed.find((m) => m.id === dep.id);
+    if (prior && compareVersions(prior.version, min) >= 0) return "current";
+    const module = await source.download(dep.id, dep.version, updated);
+    if (module.entry !== "asset" || module.layout !== "fireworks")
+      throw Error("无效的故事特效素材");
+    growth.configureAddon({ module });
+    return prior ? "updated" : "installed";
+  }
+  return { info, install, installEffect, use, share, find, nativeBranch };
 }

@@ -1,4 +1,4 @@
-export const platformVersion = "0.1.0";
+export const platformVersion = "0.1.1";
 export const initialPackageVersion = "0.1.0";
 const pattern = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 export const validVersion = (v) => typeof v === "string" && pattern.test(v);

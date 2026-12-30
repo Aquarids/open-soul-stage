@@ -200,7 +200,7 @@ onMounted(async () => {
       const dt = Math.min(0.1, (now - prev) / 1000);
       prev = now;
       const t = props.town,
-        ms = t.now + Math.max(0, now - t.received),
+        ms = t.now + Math.max(0, now - t.received) * (t.time.rate ?? 1),
         residents = visible.value;
       const focus = residents.find((m) => m.id === props.focus);
       if (!framed && el.clientHeight && el.clientWidth) {

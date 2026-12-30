@@ -46,6 +46,7 @@ import { read, checkModel, enabled } from "./data";
 import { stage, modelPath, endpoint, outfitPath } from "../avatar/api";
 import CalendarPanel from "./CalendarPanel.vue";
 import PublicationButton from "./PublicationButton.vue";
+import { activityText } from "./dailyMotion";
 import ActivityTablet from "./Tablet.vue";
 import MemoryPanel from "./MemoryPanel.vue";
 import StudioPanel from "./StudioPanel.vue";
@@ -1901,6 +1902,18 @@ const toolbar = computed<BarAction[]>(() =>
           <X />
         </button>
       </div>
+      <div v-if="world?.shared?.life?.activity" class="life-task">
+        {{ world.shared.life.activity.name }} ·
+        {{ activityText(world.shared.life.activity) }}
+        <progress
+          v-if="world.shared.life.activity.progress != null"
+          :value="world.shared.life.activity.progress"
+          max="1"
+        />
+      </div>
+      <div v-else-if="world?.shared?.life?.pausedActivity" class="life-task">
+        {{ world.shared.life.pausedActivity.name }} · 已暂停
+      </div>
       <PublicationButton :actor="id" compact />
       <ActivityTablet :owner="id" :name="p.identity.name" scope="chat" />
       <MemoryPanel
@@ -2463,6 +2476,18 @@ form input {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.75;
+}
+.life-task {
+  font-size: 13px;
+  color: var(--accent);
+  margin: 12px 18px 3px;
+}
+.life-task progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  accent-color: var(--accent);
+  margin-top: 7px;
 }
 .journal {
   background: #17182af5;

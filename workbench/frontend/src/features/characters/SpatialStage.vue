@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { poseAt } from "./dailyMotion";
 import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import Residents from "./Residents.vue";
@@ -311,8 +312,8 @@ onMounted(async () => {
           ? reflexPose(
               impulse,
               (props.world.clock.now +
-                now -
-                props.world.clock.received -
+                (now - props.world.clock.received) *
+                  (props.world.clock.rate ?? 1) -
                 impulse.at) /
                 1000,
             )
@@ -363,7 +364,9 @@ onMounted(async () => {
       const motion = state
         ? sampleObject(
             state,
-            state.serverNow + Math.max(0, now - props.world.clock.received),
+            state.serverNow +
+              Math.max(0, now - props.world.clock.received) *
+                (props.world.clock.rate ?? 1),
           )
         : null;
       const yaw =
@@ -412,6 +415,15 @@ onMounted(async () => {
           props.heading.elapsed = motionTime;
         }
       }
+      const task = props.world.shared?.life?.activity;
+      const daily =
+        task?.started && !sleeping && !stride && !wave && !dance
+          ? poseAt(task.kind, t)
+          : null;
+      if (daily && !hybrid) {
+        avatar.rotation.x += daily.nod;
+        avatar.rotation.z += daily.tilt;
+      }
       const swing = stride ? Math.sin(t * 9) * 0.46 : 0;
       for (const [key, bone] of Object.entries(rig)) {
         const part = key.slice(5);
@@ -435,10 +447,11 @@ onMounted(async () => {
         if (part.startsWith("arm")) {
           bone.scale.y = 1;
           bone.rotation.y = 0;
-          bone.rotation.x =
-            -0.48 * (motion?.sit ?? 0) +
-            (part === "armL" ? -swing : swing) * 0.74 +
-            0.07 * Math.sin(t * 2);
+          bone.rotation.x = daily
+            ? -(part === "armL" ? daily.left : daily.right)
+            : -0.48 * (motion?.sit ?? 0) +
+              (part === "armL" ? -swing : swing) * 0.74 +
+              0.07 * Math.sin(t * 2);
         }
         if (part === "tail") bone.rotation.x = 0.12 * Math.sin(t * 2);
         if (part === "hair") bone.rotation.z = 0.023 * Math.sin(t * 2);
@@ -447,7 +460,8 @@ onMounted(async () => {
         now,
         dt,
         (state?.serverNow ?? Date.now()) +
-          Math.max(0, now - props.world.clock.received),
+          Math.max(0, now - props.world.clock.received) *
+            (props.world.clock.rate ?? 1),
       );
       stage.updateFixtures(
         () => props.world.roomValues ?? motion?.values,
@@ -482,7 +496,9 @@ onMounted(async () => {
         props.world,
         tracking,
         dt,
-        props.world.clock.now + Math.max(0, now - props.world.clock.received),
+        props.world.clock.now +
+          Math.max(0, now - props.world.clock.received) *
+            (props.world.clock.rate ?? 1),
         props.dark || !!sleeping,
         props.quiet,
         props.world.shared?.notices,

@@ -10,18 +10,21 @@ export function worldEnvironment(
   db,
   worlds,
   station,
-  { now, random, growth, emitEvent },
+  { now: wall, random, growth, emitEvent },
 ) {
   const state = worlds.shared;
+  const now = worlds.now ?? wall;
   const userCity = () =>
     db.prepare("SELECT city_id FROM user_position WHERE id=1").get()?.city_id;
   const city = () => state.cityId ?? userCity();
   const zone = () => state.timeZone ?? worlds.deviceZone();
-  const clock = () =>
-    worldClock(
+  const clock = () => ({
+    ...worldClock(
       { userZone: worlds.deviceZone(), timeZone: state.timeZone },
       now(),
-    );
+    ),
+    rate: worlds.rate?.() ?? 1,
+  });
   let revision = 0;
   function setZone(value) {
     if (value !== null && !validZone(value))
@@ -223,6 +226,7 @@ export function worldEnvironment(
     clock,
     zone,
     setZone,
+    setRate: worlds.setRate,
     setWeather,
     followWeather,
     queryWeather,

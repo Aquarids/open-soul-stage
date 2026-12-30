@@ -34,6 +34,7 @@ export type Stage = {
 };
 export type SceneClock = {
   now: number;
+  rate?: number;
   zone: string;
   userZone: string;
   local: string;
@@ -43,7 +44,9 @@ export type SceneClock = {
   received: number;
 };
 export function sceneNow(clock?: SceneClock, at = performance.now()) {
-  return clock ? clock.now + Math.max(0, at - clock.received) : Date.now();
+  return clock
+    ? clock.now + Math.max(0, at - clock.received) * (clock.rate ?? 1)
+    : Date.now();
 }
 export function roomFrame(scene?: World, room?: IdleRoom) {
   const points = scene?.anchors,
@@ -116,6 +119,9 @@ export type Prop = {
   on: boolean;
 };
 export type WorldNotice = {
+  startedAt?: number;
+  countdown?: boolean;
+  show?: import("./fireworks").FireworkShow;
   fact: string;
   room: string;
   scope: "world" | "local";
@@ -134,11 +140,12 @@ export type World = {
   selected?: { id: string; entry: string; name: string } | null;
   companions?: (Pick<
     import("./community").Member,
-    "id" | "name" | "room" | "state" | "gesture" | "impulse" | "asleep"
+    "id" | "name" | "room" | "state" | "gesture" | "impulse" | "asleep" | "life"
   > & { contact: import("./community").Town["contacts"][number] })[];
   outings?: { id: string; name: string }[];
 
   shared?: {
+    life?: import("./community").Member["life"];
     notices?: WorldNotice[];
     atHome?: boolean;
     gesture?: { id: string; at: number; private?: boolean };
@@ -397,9 +404,9 @@ export function roomEnvironment(
     const state = data.objectState;
     const delay = Math.min(
       state?.motion && state.motion.end > state.serverNow
-        ? state.motion.end - state.serverNow
+        ? (state.motion.end - state.serverNow) / (data.clock.rate ?? 1)
         : Infinity,
-      data.shared ? 1500 : 3500,
+      data.shared?.life?.activity ? 600 : data.shared ? 1500 : 3500,
       data.sleepPending
         ? 3500
         : data.asleep

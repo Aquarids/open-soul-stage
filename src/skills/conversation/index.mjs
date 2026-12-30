@@ -24,7 +24,7 @@ export const skills = {
     description:
       "daily." +
       workRule +
-      "优先用 daily.sources 或 find_item 结果里完整的 acquire: 开头的 op，自动先出门或换房，到达后才取物、制作或购买，不必填 target。也可以单独用 travel 去已知地点，再看当地活动决定下一步。daily.current 是正在做的事，不要重复启动。give 用 daily.peers 的同场角色 id 为 target，item 填 daily.bag 中的物品名，同名时另填对应的 itemId。自己决定是否接受、恢复、推迟或放弃。op=plan 用 plans 新增或更新自己的打算，更新带 id；collect 用 daily.supplies 的 target 取物，consume 填 daily.edibles 中的 item 吃喝，activity 用 daily.activities 的 target，到达物件后开始，stop 中止。靠近 daily.surfaces 的 target 后，用 place_item 放下或 take_item 拿走一件 item。行动完成前不要声称做完。可用 reconsiderMinutes 约定隔几分钟再考虑。",
+      "优先用 daily.sources 或 find_item 结果里完整的 acquire: 开头的 op，自动先出门或换房，到达后才取物、制作或购买，不必填 target。也可以单独用 travel 去已知地点，再看当地活动决定下一步。daily.activity 是当前进度。可用 intent 和 pace 告知这次活动的做法、分量和节奏，实际耗时由天理裁定。open 活动自己决定何时 finish，可 pause 暂停，回到原地后 resume。give 用 daily.peers 的同场角色 id 为 target，item 填 daily.bag 中的物品名，同名时另填对应的 itemId。自己决定是否接受、恢复、推迟或放弃。op=plan 用 plans 新增或更新自己的打算，更新带 id；collect 用 daily.supplies 的 target 取物，consume 填 daily.edibles 中的 item 吃喝，activity 用 daily.activities 的 target，到达物件后开始，stop 中止。靠近 daily.surfaces 的 target 后，用 place_item 放下或 take_item 拿走一件 item。行动完成前不要声称做完。可用 reconsiderMinutes 约定隔几分钟再考虑。",
     run(ctx, call) {
       ctx.community.personalAction(ctx.owner, call);
       ctx.worldChanged = true;
@@ -44,7 +44,11 @@ export const skills = {
   current_time: {
     description: '查询时间用 {"name":"current_time"}。',
     lookup: true,
-    run: async (ctx) => currentTime(ctx.timeZone),
+    run: async (ctx) =>
+      currentTime(
+        ctx.timeZone,
+        new Date(ctx.world?.sharedClock?.(ctx.owner)?.clock.now ?? Date.now()),
+      ),
   },
   search_web: {
     description:

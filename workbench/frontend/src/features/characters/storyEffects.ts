@@ -1,8 +1,10 @@
 import * as T from "three";
+import { fireworks as createShow } from "./fireworks";
 import type { WorldNotice } from "./environment";
 import type { Model } from "./assembly";
 
 export function storyEffects(scene: T.Scene, model: Model | null) {
+  let display: ReturnType<typeof createShow> | undefined;
   const count = 180;
   let points: T.Points<T.BufferGeometry, T.PointsMaterial> | undefined;
   const positions = new Float32Array(3 * count);
@@ -13,6 +15,19 @@ export function storyEffects(scene: T.Scene, model: Model | null) {
     const event = events?.find(
       (e) => e.effect && e.until > now && (!lots || lots[e.room]),
     );
+    if (event?.show && model && !model.indoor) {
+      const center = lots?.[event.room];
+      display ??= createShow(scene);
+      display(
+        event.show,
+        Math.max(0, now - (event.startedAt ?? now)) / 1000,
+        center?.x,
+        center?.z,
+      );
+      if (points) points.visible = false;
+      return;
+    }
+    display?.();
     if (!model || model.indoor || !event) {
       if (points) points.visible = false;
       return;

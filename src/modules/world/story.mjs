@@ -1,5 +1,5 @@
 import { packageTypeMatches, checkReceivers } from "./world-pack.mjs";
-import { validVersion } from "../../version.mjs";
+import { validVersion, compareVersions } from "../../version.mjs";
 import { localDay } from "../behavior/life.mjs";
 import { tool, oneOf, str } from "../../adapters/models/tools.mjs";
 import { narrativePlan } from "../growth/narrative.mjs";
@@ -25,12 +25,14 @@ export function storyDefinition(meta) {
       Object.entries(requires).every(
         ([id, v]) =>
           validVersion(v) &&
-          (id === worldId || packageTypeMatches(id, "scene")),
+          (id === worldId ||
+            packageTypeMatches(id, "scene") ||
+            packageTypeMatches(id, "asset")),
       ),
     "故事必须声明所属世界及匹配的场景版本。",
   );
   valid(
-    fields(s, ["premise", "days", "beats", "receivers"]) &&
+    fields(s, ["premise", "days", "beats", "receivers", "monthDay"]) &&
       text(s.premise, 600) &&
       Number.isInteger(s.days) &&
       s.days >= 1 &&
@@ -40,6 +42,15 @@ export function storyDefinition(meta) {
       s.beats.length <= 64,
     "故事背景、天数或事件数量无效。",
   );
+  if (s.monthDay != null)
+    valid(
+      typeof s.monthDay === "string" &&
+        /^\d{2}-\d{2}$/.test(s.monthDay) &&
+        Number.isFinite(Date.parse("2025-" + s.monthDay)) &&
+        new Date("2025-" + s.monthDay).toISOString().slice(5, 10) ===
+          s.monthDay,
+      "故事日期无效",
+    );
   const known = new Set();
   for (const b of s.beats) {
     valid(
@@ -55,6 +66,9 @@ export function storyDefinition(meta) {
         "effect",
         "offer",
         "weather",
+        "timed",
+        "asset",
+        "countdown",
       ]) &&
         key(b.id) &&
         !known.has(b.id) &&
@@ -89,6 +103,17 @@ export function storyDefinition(meta) {
           )),
       "天气条件无效",
     );
+    if (b.asset !== undefined)
+      valid(
+        b.effect === "fireworks" &&
+          packageTypeMatches(b.asset, "asset") &&
+          requires[b.asset],
+        "故事特效缺少素材依赖",
+      );
+    if (b.timed !== undefined)
+      valid(typeof b.timed === "boolean", "定时事件格式无效");
+    if (b.countdown !== undefined)
+      valid(b.timed && typeof b.countdown === "boolean", "倒计时须为定时事件");
     if (b.offer !== undefined)
       valid(
         fields(b.offer, ["uid", "item"]) &&
@@ -102,7 +127,17 @@ export function storyDefinition(meta) {
   return s;
 }
 
+function openingDate(script, date) {
+  if (!script?.monthDay) return date;
+  const year = Number(date.slice(0, 4));
+  for (const y of [year - 1, year, year + 1]) {
+    const start = y + "-" + script.monthDay;
+    if (Date.parse(date) - Date.parse(start) < script.days * 86400000)
+      return start;
+  }
+}
 export function director({
+  assets = () => [],
   worlds,
   clock,
   zone,
@@ -129,15 +164,30 @@ export function director({
     s && !s.finished ? s.active.filter((a) => a.until > now) : [];
   const audience = (a, m) =>
     !sleeping(m.id) && (a.scope === "world" || (!m.trip && m.room === a.room));
+  const effectAsset = (id) =>
+    id
+      ? assets().find(
+          (m) => m.id === id && m.entry === "asset" && m.layout === "fireworks",
+        )
+      : undefined;
+  const visual = (a) => ({
+    startedAt: a.startedAt,
+    countdown: a.countdown,
+    show: effectAsset(a.asset)?.theme,
+  });
   function notices(m) {
     return live(state.narrative, clock())
       .filter((a) => audience(a, m))
-      .map(({ room, fact, until, scope, effect }) => ({
-        room,
-        fact,
-        until,
-        scope,
-        effect: m.room === room ? effect : undefined,
+      .map((a) => ({
+        ...visual(a),
+        room: a.room,
+        fact: a.fact,
+        until: a.until,
+        scope: a.scope,
+        effect:
+          m.room === a.room && (!a.asset || effectAsset(a.asset))
+            ? a.effect
+            : undefined,
       }));
   }
   function perceive(s, now) {
@@ -187,7 +237,8 @@ export function director({
       const days =
         Date.parse(localDay(now, zone()).day) -
         Date.parse(localDay(s.pausedAt, zone()).day);
-      s.date = new Date(Date.parse(s.date) + days).toISOString().slice(0, 10);
+      if (!s.script?.monthDay)
+        s.date = new Date(Date.parse(s.date) + days).toISOString().slice(0, 10);
       delete s.pausedAt;
       s.due = Math.min(s.due, now);
     }
@@ -208,6 +259,13 @@ export function director({
       for (const b of item.story.beats) {
         const room = publicRooms().find((g) => g.code === b.room);
         valid(room, "缺少故事地点 " + b.room);
+        if (b.asset) {
+          const dep = effectAsset(b.asset);
+          valid(
+            dep && compareVersions(dep.version, item.requires[b.asset]) >= 0,
+            "请先启用故事素材 " + b.asset,
+          );
+        }
         if (b.offer)
           valid(
             room.objects?.some((o) => o.uid === b.offer.uid && o.offer),
@@ -233,7 +291,7 @@ export function director({
       name: item?.name,
       version: item?.version,
       script: item?.story,
-      date: localDay(now, zone()).day,
+      date: openingDate(item?.story, localDay(now, zone()).day),
       pausedAt: state.running ? undefined : now,
       due: now,
       active: [],
@@ -252,19 +310,21 @@ export function director({
       id: s?.id,
       name: s?.name,
       version: s?.version,
+      startsOn: s?.script?.monthDay ? s.date : undefined,
       day: s
-        ? Math.min(time(s, now).day, s.script?.days ?? Infinity)
+        ? Math.max(0, Math.min(time(s, now).day, s.script?.days ?? Infinity))
         : undefined,
       days: s?.script?.days,
       finished: s?.finished,
       busy: !!pending,
       error: s?.error,
-      active: live(s, now).map(({ fact, room, until, scope, effect }) => ({
-        fact,
-        room,
-        until,
-        scope,
-        effect,
+      active: live(s, now).map((a) => ({
+        ...visual(a),
+        fact: a.fact,
+        room: a.room,
+        until: a.until,
+        scope: a.scope,
+        effect: !a.asset || effectAsset(a.asset) ? a.effect : undefined,
       })),
       history: s?.history.slice(-12) ?? [],
     };
@@ -286,6 +346,47 @@ export function director({
       ) ?? []
     );
   }
+  function publish(s, beat, at, when, rooms, delay) {
+    const { room, scope, fact, offer, effect } = beat;
+    const until = s.script
+      ? at - (at % minute) + (beat.end - when.minute) * minute
+      : at + delay * minute;
+    if (beat.id) s.published.push(beat.id);
+    s.history.push({ at, room, fact });
+    s.history = s.history.slice(-24);
+    const listeners = state.members
+      .filter((m) => audience(beat, m))
+      .map((m) => m.id);
+    log(
+      {
+        room,
+        id: "environment",
+        name:
+          scope === "world"
+            ? "小镇公告"
+            : rooms.find((r) => r.id === room).name,
+      },
+      fact,
+      "environment",
+      listeners,
+    );
+    s.active.push({
+      room,
+      scope,
+      fact,
+      offer,
+      asset: beat.asset,
+      countdown: beat.countdown,
+      startedAt: beat.timed
+        ? at - (at % minute) - (when.minute - beat.start) * minute
+        : at,
+      effect,
+      until,
+      serial: state.serial,
+      seen: [],
+    });
+    perceive(s, at);
+  }
   function tick() {
     const s = state.narrative;
     if (!s || s.finished || !state.running) return;
@@ -302,8 +403,20 @@ export function director({
     const previous = s.active.length;
     s.active = live(s, now);
     if (perceive(s, now) || s.active.length !== previous) save();
-    if (pending || now < s.due || !state.members.length) return;
-    const candidates = eligible(s, t);
+    if (!state.members.length) return;
+    for (const beat of eligible(s, t).filter((b) => b.timed)) {
+      publish(
+        s,
+        beat,
+        now,
+        t,
+        publicRooms().map((g) => ({ id: g.code, name: g.title })),
+        0,
+      );
+      save();
+    }
+    if (pending || now < s.due) return;
+    const candidates = eligible(s, t).filter((b) => !b.timed);
     let rooms = publicRooms()
       .slice(0, 32)
       .map((g) => ({ id: g.code, name: g.title }));
@@ -446,39 +559,7 @@ export function director({
         s.due = at + Math.min(plan.delay, 60) * minute;
         return;
       }
-      const { room, scope, fact, offer, effect } = beat;
-      const until =
-        at + (s.script ? beat.end - when.minute : plan.delay) * minute;
-      if (beat.id) s.published.push(beat.id);
-      s.history.push({ at, room, fact });
-      s.history = s.history.slice(-24);
-      const listeners = state.members
-        .filter((m) => audience(beat, m))
-        .map((m) => m.id);
-      log(
-        {
-          room,
-          id: "environment",
-          name:
-            scope === "world"
-              ? "小镇公告"
-              : rooms.find((r) => r.id === room).name,
-        },
-        fact,
-        "environment",
-        listeners,
-      );
-      s.active.push({
-        room,
-        scope,
-        fact,
-        offer,
-        effect,
-        until,
-        serial: state.serial,
-        seen: [],
-      });
-      perceive(s, at);
+      publish(s, beat, at, when, rooms, plan.delay);
       s.due = at + plan.delay * minute;
     }
     const cursor = state.serial;

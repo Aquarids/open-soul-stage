@@ -42,6 +42,21 @@ export async function installResource(
     for (const [id, min] of Object.entries(item.requires)) {
       const dep = items.find((v) => v.id === id);
       if (
+        item.type === "story" &&
+        dep?.type === "asset" &&
+        id !== item.worldId
+      ) {
+        if (
+          (report && !isOfficial(dep)) ||
+          compareVersions(dep.version, min) < 0
+        )
+          throw Error("缺少匹配的故事素材 " + id);
+        const status = await library.installEffect(source, dep, updated, min);
+        remember(dep);
+        report?.(dep, status, dep.name);
+        continue;
+      }
+      if (
         !dep ||
         (report && !isOfficial(dep)) ||
         (item.type === "story"

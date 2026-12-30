@@ -4,7 +4,7 @@ import { openSchema } from "./schema.mjs";
 import { relationship } from "../../modules/behavior/relationship.mjs";
 import { DatabaseSync } from "node:sqlite";
 
-export function openProfiles(file) {
+export function openProfiles(file, clock = Date.now) {
   const db = new DatabaseSync(file);
   openSchema(db);
   db.exec(`
@@ -41,11 +41,12 @@ export function openProfiles(file) {
   const insert =
     db.prepare(`INSERT INTO messages(profile_id,role,content_type,content,created_at)
  VALUES(?,?,?,?,?) RETURNING id,profile_id,role,content_type,content,created_at`);
-  function append(id, role, content, created = Date.now(), type = "text") {
+  function append(id, role, content, created = clock(), type = "text") {
     return insert.get(id, role, type, content, created);
   }
   return {
     db,
+    now: clock,
     bond(id, limit = 3) {
       const row = db
         .prepare(
@@ -171,7 +172,7 @@ export function openProfiles(file) {
       db.exec("BEGIN IMMEDIATE");
       try {
         if (turn.speech && turn.performance !== "sing") {
-          const now = Date.now();
+          const now = clock();
           const sensation = localImpression(
             this.context(id, 32),
             "assistant",
@@ -222,7 +223,7 @@ export function openProfiles(file) {
         }
         for (const item of turn.events) {
           if (item.type === "thought")
-            append(id, "tool", item.content, Date.now(), "thought");
+            append(id, "tool", item.content, clock(), "thought");
           if (item.type === "system") {
             const row = append(
               id,
@@ -234,7 +235,7 @@ export function openProfiles(file) {
                 trackTitle: item.trackTitle,
                 music: item.music ? true : undefined,
               }),
-              Date.now(),
+              clock(),
               "system",
             );
             if (item.music)
@@ -245,13 +246,13 @@ export function openProfiles(file) {
               );
           }
         }
-        append(id, "tool", turn.action, Date.now(), "action");
+        append(id, "tool", turn.action, clock(), "action");
         if (turn.speech) {
           const reply = append(
             id,
             "assistant",
             turn.speech,
-            Date.now(),
+            clock(),
             turn.performance === "sing" ? "song" : "text",
           );
           if (turn.performance !== "sing") this.onReply?.(id, reply.created_at);

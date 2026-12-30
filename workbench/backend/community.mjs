@@ -4,6 +4,7 @@ import { townLayout, buildTown } from "../../src/modules/world/town.mjs";
 import { serveAudio } from "./audio.mjs";
 import { community } from "../../src/modules/world/community.mjs";
 export function communityApi({
+  onClockChange,
   scenes: catalog,
   worlds,
   library,
@@ -53,6 +54,8 @@ export function communityApi({
     return { ...view, characterId: space.get(id)?.family };
   }
   const town = community({
+    clock: worlds.now,
+    mood: store.affect,
     environment: world.environment,
     manager,
     mediaTools: screen.mediaTools,
@@ -289,6 +292,8 @@ export function communityApi({
             throw Error("请先起身并放下物品");
           space.form(c.id, c.form);
         } else town.dispatch(c.id, c);
+        if (["timeRate", "openSave", "newSave"].includes(c.op))
+          onClockChange?.();
       } else return send({}, 403);
       send({
         ...town.snapshot(),
