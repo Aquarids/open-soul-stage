@@ -56,6 +56,28 @@ export function validateMesh(data) {
         !v.every((n) => Number.isFinite(n) && Math.abs(n) < 50)
       )
         throw Error("3D 站位坐标错误");
+  const env = data.environment;
+  if (
+    env?.description !== undefined &&
+    (typeof env.description !== "string" || env.description.length > 130)
+  )
+    throw Error("地点介绍过长");
+  if (env?.public && (!data.indoor || env.residence || env.parent))
+    throw Error("公共室内空间不能作为私人住宅");
+  if (
+    env?.sign &&
+    (!Array.isArray(env.sign.at) ||
+      env.sign.at.length !== 3 ||
+      !env.sign.at.every(Number.isFinite) ||
+      !(
+        env.sign.width > 0 &&
+        env.sign.width <= 12 &&
+        env.sign.height >= 0.3 &&
+        env.sign.height <= 3
+      ) ||
+      !data.parts.some((p) => p[10] === env.sign.group))
+  )
+    throw Error("场景招牌格式无效");
   data = resolveStyles(data);
   if (data.objects?.length) {
     const vector = (p, n = 3) =>
@@ -67,7 +89,11 @@ export function validateMesh(data) {
       !vector(data.positions?.center) ||
       !bounds(nav?.bounds) ||
       !(nav.radius > 0 && nav.radius < 10) ||
-      (nav.surfaces && !nav.surfaces.every((p) => vector(p, 5)))
+      (nav.surfaces && !nav.surfaces.every((p) => vector(p, 5))) ||
+      (nav.obstacles &&
+        (!Array.isArray(nav.obstacles) ||
+          nav.obstacles.length > 64 ||
+          !nav.obstacles.every(bounds)))
     )
       throw Error("缺少可通行区域");
     const ids = new Set();
@@ -86,6 +112,18 @@ export function validateMesh(data) {
             !o.offer.trim() ||
             o.offer.length > 64 ||
             !o.actions?.includes("approach"))) ||
+        (o.activity !== undefined &&
+          (!o.actions?.includes("approach") ||
+            !["read", "work", "exercise", "drink", "wash", "rest"].includes(
+              o.activity?.kind,
+            ) ||
+            typeof o.activity.title !== "string" ||
+            !o.activity.title.trim() ||
+            o.activity.title.length > 36 ||
+            !["finite", "open"].includes(o.activity.mode) ||
+            Object.keys(o.activity).some(
+              (k) => !["kind", "title", "mode"].includes(k),
+            ))) ||
         typeof o.name !== "string" ||
         !Array.isArray(a) ||
         !a.every((k) =>

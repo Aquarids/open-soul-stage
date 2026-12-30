@@ -34,6 +34,7 @@ function speech(text: string) {
       toneMapped: false,
     }),
   );
+  sprite.userData.ui = true;
   sprite.scale.set(el.width / 133, el.height / 133, 1);
   sprite.center.set(0.5, 0);
   return sprite;

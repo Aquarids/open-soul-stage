@@ -1,4 +1,59 @@
-import { planRoute } from "./object-motion.mjs";
+import { planRoute, ObjectStateError } from "./object-motion.mjs";
+export function validateTownPlan(town) {
+  const point = (p, n = 2) =>
+    Array.isArray(p) &&
+    p.length === n &&
+    p.every((v) => Number.isFinite(v) && Math.abs(v) < 1000);
+  const paths = town.walkways ?? [];
+  if (
+    !Array.isArray(paths) ||
+    paths.length > 128 ||
+    paths.some(
+      (p) =>
+        !Array.isArray(p) ||
+        p.length < 2 ||
+        p.length > 128 ||
+        p.some((x) => !point(x)),
+    ) ||
+    (town.bounds && !point(town.bounds, 4)) ||
+    (town.residentialWalk != null && !Number.isFinite(town.residentialWalk))
+  )
+    throw Error("小镇步道或边界无效");
+  const doors = new Set(),
+    lots = new Set();
+  for (const lot of town.lots) {
+    if (
+      lots.has(lot.id) ||
+      (lot.view && (!point(lot.view, 4) || lot.view[1] <= 0)) ||
+      (lot.exits &&
+        (!Array.isArray(lot.exits) ||
+          lot.exits.length > 12 ||
+          !lot.exits.every((e) => point(e.gate, 3) && point(e.link)))) ||
+      (lot.doors && (!Array.isArray(lot.doors) || lot.doors.length > 20))
+    )
+      throw Error("小镇街区出入口无效");
+    lots.add(lot.id);
+    for (const d of lot.doors ?? []) {
+      if (
+        !d.id ||
+        typeof d.id !== "string" ||
+        doors.has(d.id) ||
+        !point(d.approach, 3) ||
+        !point(d.sign, 3) ||
+        typeof d.group !== "string" ||
+        !(d.width >= 1 && d.width <= 9) ||
+        (d.yaw != null && !Number.isFinite(d.yaw))
+      )
+        throw Error("室内入口位置或招牌无效");
+      doors.add(d.id);
+    }
+  }
+  if (paths.length) {
+    const find = streets(paths);
+    const [x, z] = paths[0][0];
+    for (const [[u, v]] of paths) find([x, 0, z], [u, 0, v]);
+  }
+}
 export function townLayout(
   areas,
   members,
@@ -8,7 +63,9 @@ export function townLayout(
 ) {
   const residences = house instanceof Set ? house : new Set([house]);
   const lots = pack?.town?.lots ?? [];
-  const places = {};
+  const places = {},
+    doors = {};
+  const plan = pack?.town;
   let east = Math.max(26, ...lots.map((l) => l.x + 5));
   for (const a of areas
     .filter((g) => !g.indoor)
@@ -22,8 +79,17 @@ export function townLayout(
       x,
       z,
       gate,
+      exits: lot?.exits,
+      view: lot?.view,
       link: lot?.link ?? [x + gate[0], Math.max(6.5, z + bottom + 1)],
     };
+    for (const door of lot?.doors ?? [])
+      if (
+        areas.some(
+          (g) => g.indoor && g.code === door.id && !residences.has(g.code),
+        )
+      )
+        doors[door.id] = { ...door, district: a.code };
     east = Math.max(east, x + (a.navigation?.bounds?.[2] ?? 5));
   }
   const houses = members.map((m, i) => ({
@@ -33,7 +99,11 @@ export function townLayout(
     z: 14 + Math.floor(i / 7) * 9,
   }));
   for (const g of areas.filter(
-    (g) => g.indoor && !g.environment?.parent && !residences.has(g.code),
+    (g) =>
+      g.indoor &&
+      !g.environment?.parent &&
+      !residences.has(g.code) &&
+      !doors[g.code],
   )) {
     const i = houses.length;
     houses.push({
@@ -44,17 +114,87 @@ export function townLayout(
     });
   }
   const bounds = [
-    -28,
-    -8,
-    east + 3,
-    Math.max(20, (houses.at(-1)?.z ?? 14) + 6),
+    Math.min(-28, plan?.bounds?.[0] ?? -28),
+    Math.min(-8, plan?.bounds?.[1] ?? -8),
+    Math.max(east + 3, plan?.bounds?.[2] ?? 0),
+    Math.max(20, plan?.bounds?.[3] ?? 20, (houses.at(-1)?.z ?? 14) + 6),
   ];
   return {
     title: pack?.title ?? "小镇",
     places,
+    doors,
+    walkways: plan?.walkways,
+    residentialWalk: plan?.residentialWalk,
     houses,
     bounds,
     version: pack?.version ?? "local",
+  };
+}
+function pathLength(path) {
+  let n = 0;
+  for (let i = 1; i < path.length; i++)
+    n += Math.hypot(path[i][0] - path[i - 1][0], path[i][2] - path[i - 1][2]);
+  return n;
+}
+function streets(paths) {
+  const nodes = new Map();
+  function node(pair) {
+    const key = pair.join(",");
+    if (!nodes.has(key))
+      nodes.set(key, { point: [pair[0], 0.058, pair[1]], edges: new Map() });
+    return nodes.get(key);
+  }
+  for (const path of paths) {
+    let last;
+    for (const pair of path) {
+      const v = node(pair);
+      if (last) {
+        const length = pathLength([last.point, v.point]);
+        v.edges.set(last, length);
+        last.edges.set(v, length);
+      }
+      last = v;
+    }
+  }
+  const nearest = (point) => {
+    let best,
+      dist = Infinity;
+    for (const v of nodes.values()) {
+      const d = pathLength([point, v.point]);
+      if (d < dist) {
+        best = v;
+        dist = d;
+      }
+    }
+    return best;
+  };
+  return (start, finish) => {
+    const a = nearest(start),
+      b = nearest(finish);
+    if (!a || !b) return [];
+    const open = new Set([a]),
+      dist = new Map([[a, 0]]),
+      prev = new Map();
+    while (open.size) {
+      let cur;
+      for (const n of open) if (!cur || dist.get(n) < dist.get(cur)) cur = n;
+      if (cur === b) {
+        const result = [];
+        for (let node = cur; node; node = prev.get(node))
+          result.unshift(node.point);
+        return result;
+      }
+      open.delete(cur);
+      for (const [n, weight] of cur.edges) {
+        const next = dist.get(cur) + weight;
+        if (next < (dist.get(n) ?? Infinity)) {
+          dist.set(n, next);
+          prev.set(n, cur);
+          open.add(n);
+        }
+      }
+    }
+    throw new ObjectStateError("两个地点之间没有连通的步道");
   };
 }
 export function districtTrip(
@@ -66,31 +206,67 @@ export function districtTrip(
   now,
   source = a.code,
   target = b.code,
+  resolve,
 ) {
-  const house = (room) =>
-    layout.houses?.find(
-      (h) => h.room === room.split(":").slice(0, 2).join(":"),
-    );
-  const A = layout.places[source] ?? house(source),
-    B = layout.places[target] ?? house(target);
-  if (!A || !B || A === B) return;
-  const local = (g, u, v, lot) =>
-    planRoute(g.navigation, g.objects ?? [], u, v).map(([x, y, z]) => [
+  const endpoint = (room, scene, point) => {
+    const door = layout.doors?.[room];
+    if (door)
+      return {
+        lot: layout.places[door.district],
+        scene: resolve(door.district),
+        point: door.approach,
+      };
+    const lot =
+      layout.places[room] ??
+      layout.houses.find(
+        (h) => h.room === room.split(":").slice(0, 2).join(":"),
+      );
+    return { lot, scene, point };
+  };
+  const A = endpoint(source, a, from),
+    B = endpoint(target, b, to);
+  if (!A.lot || !B.lot || (A.lot === B.lot && !A.lot.gate)) return;
+  const local = ({ scene: g, point, lot }, end) =>
+    planRoute(g.navigation, g.objects ?? [], point, end).map(([x, y, z]) => [
       x + lot.x,
       y,
       z + lot.z,
     ]);
-  const outside = (g, point, lot) => {
+  const exits = (side) => {
+    const { lot } = side;
     if (lot.gate)
-      return [
-        ...local(g, point, lot.gate, lot),
-        [lot.link[0], 0.04, lot.link[1]],
-      ];
+      return [lot, ...(lot.exits ?? [])].map(({ gate, link }) => [
+        ...local(side, gate),
+        [link[0], 0.058, link[1]],
+      ]);
     const door = [lot.x, 0.04, lot.z - 2.7];
-    if (lot.z <= 14) return [door, [lot.x, 0.04, 6.6]];
-    return [door, [lot.x + 3.5, 0.04, lot.z - 3], [lot.x + 3.5, 0.04, 6.6]];
+    const road = layout.residentialWalk ?? 6.6;
+    if (lot.z <= 14) return [[door, [lot.x, 0.05, road]]];
+    return [[door, [lot.x + 3.5, 0.04, lot.z - 3], [lot.x + 3.5, 0.05, road]]];
   };
-  const path = [...outside(a, from, A), ...outside(b, to, B).reverse()];
+  let path;
+  if (A.lot === B.lot) path = local(A, B.point);
+  else {
+    const between = streets(layout.walkways ?? []);
+    const starts = exits(A),
+      ends = exits(B);
+    let distance = Infinity;
+    for (const u of starts)
+      for (const v of ends) {
+        const candidate = [
+          ...u,
+          ...between(u.at(-1), v.at(-1)),
+          ...v.toReversed(),
+        ];
+        const length = pathLength(candidate);
+        if (length < distance) {
+          distance = length;
+          path = candidate;
+        }
+      }
+  }
+  if (pathLength(path) < 0.001) return;
+
   const frames = [
     { position: path[0], at: now, yaw: 0, sit: 0, moving: false },
   ];
@@ -124,6 +300,25 @@ export function districtTrip(
     },
   };
 }
+export function districtSigns(area, doors, areas) {
+  const markers = [];
+  for (const door of doors) {
+    const room = areas.find((g) => g.code === door.id && g.indoor);
+    if (room)
+      markers.push({
+        room: door.id,
+        name: room.title,
+        at: door.sign,
+        group: door.group,
+        width: door.width,
+        height: 0.75,
+        yaw: door.yaw,
+      });
+  }
+  const sign = area.environment?.sign;
+  if (sign) markers.push({ ...sign, room: area.code, name: area.title });
+  return markers;
+}
 export function buildTown(layout, areas, pack) {
   const parts = [],
     objects = [],
@@ -141,11 +336,31 @@ export function buildTown(layout, areas, pack) {
   for (let x = left + 1; x < right; x += 2)
     add(x, 0.047, 6.6, 0.93, 0.012, 0.065, "ffe7b6");
   for (const part of pack?.parts ?? []) parts.push(part);
+  for (const walk of layout.walkways ?? []) {
+    for (let i = 1; i < walk.length; i++) {
+      const [x, z] = walk[i - 1],
+        [u, v] = walk[i];
+      parts.push([
+        "box",
+        "dfc6a2",
+        (x + u) / 2,
+        0.041,
+        (z + v) / 2,
+        1.13,
+        0.021,
+        Math.hypot(u - x, v - z) + 1.12,
+        Math.atan2(u - x, v - z),
+        0,
+        "town",
+      ]);
+    }
+  }
   for (const [id, lot] of Object.entries(layout.places)) {
     const a = areas.find((g) => g.code === id),
       prefix = id + "/";
     const shift = (v) => [v[0] + lot.x, v[1], v[2] + lot.z];
     for (const p of a.parts) {
+      if (p[10] === a.environment?.backdrop) continue;
       const q = [...p];
       q[2] += lot.x;
       q[4] += lot.z;
@@ -167,17 +382,24 @@ export function buildTown(layout, areas, pack) {
         v.bounds = o.bounds.map((n, i) => n + (i % 2 ? lot.z : lot.x));
       objects.push(v);
     }
-    const [gx, , gz] = shift(lot.gate),
-      [lx, lz] = lot.link;
-    add(
-      (gx + lx) / 2,
-      0.01,
-      (gz + lz) / 2,
-      Math.abs(gx - lx) + 1.6,
-      0.04,
-      Math.abs(gz - lz) + 1.6,
-      "e8c694",
-    );
+    for (const entry of [lot, ...(lot.exits ?? [])]) {
+      const [gx, , gz] = shift(entry.gate),
+        [lx, lz] = entry.link;
+      add(
+        (gx + lx) / 2,
+        0.01,
+        (gz + lz) / 2,
+        Math.abs(gx - lx) + 1.6,
+        0.04,
+        Math.abs(gz - lz) + 1.6,
+        "e8c694",
+      );
+    }
+    const doors = Object.values(layout.doors).filter((d) => d.district === id);
+    for (const sign of districtSigns(a, doors, areas)) {
+      markers.push({ ...sign, at: shift(sign.at), group: prefix + sign.group });
+    }
+    if (a.environment?.sign) continue;
     const [left, back, right] = a.navigation?.bounds ?? [-5, -4, 5, 4];
     const width = Math.min(4.6, (right - left) * 0.86);
     const [x, y, z] = shift([(left + right) / 2, 5.62, back - 1.3]);

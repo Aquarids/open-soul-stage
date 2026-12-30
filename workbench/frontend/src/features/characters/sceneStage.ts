@@ -1,5 +1,6 @@
 import * as T from "three";
 import { installSigns } from "./signs";
+import { photoSize } from "./photo";
 import { makeBed } from "./resting";
 import { assemble, sightLine, type Model } from "./assembly";
 import { sceneLight } from "./sceneLight";
@@ -256,7 +257,57 @@ export function sceneStage(
     dress({ ...model, parts: model.parts.slice(0, split) }, body, bones);
     return dress({ ...model, parts: model.parts.slice(split) }, body, bones);
   }
-  const lighting = sceneLight(model, rig, el, sun, hemi);
+  let skyTop = "",
+    skyHorizon = "";
+  const lighting = sceneLight(
+    model,
+    rig,
+    (top, horizon) => {
+      skyTop = top;
+      skyHorizon = horizon;
+      el.style.background = `linear-gradient(${top},${horizon} 58%,#647897)`;
+    },
+    sun,
+    hemi,
+  );
+  function photo() {
+    const canvas = gl.domElement;
+    if (
+      signal.aborted ||
+      !skyTop ||
+      !canvas.width ||
+      !canvas.height ||
+      gl.getContext().isContextLost()
+    )
+      return null;
+    const output = document.createElement("canvas");
+    const size = gl.getSize(new T.Vector2()),
+      ratio = gl.getPixelRatio();
+    Object.assign(output, photoSize(size.x, size.y));
+    const ctx = output.getContext("2d")!;
+    const gradient = ctx.createLinearGradient(0, 0, 0, output.height);
+    gradient.addColorStop(0, skyTop);
+    gradient.addColorStop(0.58, skyHorizon);
+    gradient.addColorStop(1, "#647897");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, output.width, output.height);
+    ctx.drawImage(skyLayer, 0, 0, output.width, output.height);
+    const hidden: T.Object3D[] = [];
+    scene.traverseVisible((o) => {
+      if (o.userData.ui) hidden.push(o);
+    });
+    try {
+      for (const o of hidden) o.visible = false;
+      gl.setDrawingBufferSize(output.width, output.height, 1);
+      gl.render(scene, camera);
+      ctx.drawImage(canvas, 0, 0);
+    } finally {
+      for (const o of hidden) o.visible = true;
+      gl.setDrawingBufferSize(size.x, size.y, ratio);
+      gl.render(scene, camera);
+    }
+    return output;
+  }
   const clearView = sightLine(model, rig);
   function orbit(
     anchor: T.Vector3,
@@ -274,12 +325,13 @@ export function sceneStage(
       .multiplyScalar(distance)
       .add(anchor);
     camera.lookAt(anchor);
-    if (distance < 22) clearView(camera, anchor);
+    if (distance < 22 && pitch < 0.57) clearView(camera, anchor);
     else
       for (const [key, g] of Object.entries(rig))
         if (!key.includes("sky.")) g.visible = true;
   }
   return {
+    photo,
     bed: makeBed(scene, model),
     updateFixtures: sceneFixtures(
       model,

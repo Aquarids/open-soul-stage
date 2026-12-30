@@ -428,6 +428,7 @@ export function community({
           code: g.code,
           name: g.title,
           indoor: !!g.indoor,
+          description: g.environment?.description,
         })),
     ];
   };
@@ -639,6 +640,7 @@ export function community({
         clock(),
         from,
         room,
+        scene,
       );
       if (path) {
         if (farewell) log(m, farewell, "speech", undefined, speech);
@@ -799,6 +801,14 @@ export function community({
         occupied: v.occupied,
         held: v.held,
         offer: o.offer,
+        activity:
+          o.activity &&
+          !m.trip &&
+          actions.includes("approach") &&
+          !blocked.includes("activity") &&
+          !blocked.includes(o.activity.kind)
+            ? o.activity
+            : undefined,
         portion: o.portion ?? (o.offer && portion(o.offer)),
         approach: o.approach,
       };
@@ -881,7 +891,23 @@ export function community({
     const ready = fixtures.filter(
       (o) => o.actions.includes("approach") || o.actions.includes("sit"),
     );
-    const base = opportunities?.(m.id, m.room, ready) ?? [];
+    const specified = ready
+      .filter((o) => o.activity && o.actions.includes("approach"))
+      .map((o) => ({
+        ...o.activity,
+        objectId: o.uid,
+        target: "facility:" + o.uid,
+      }));
+    const inferred = opportunities?.(m.id, m.room, ready) ?? [];
+    const base = [
+      ...specified,
+      ...inferred.filter(
+        (v) =>
+          !specified.some(
+            (a) => a.objectId === v.objectId && a.kind === v.kind,
+          ),
+      ),
+    ];
     return [...supply.menu(m, ready, base), ...base].filter(
       (v) =>
         !blocked.includes(v.kind) &&
@@ -2066,14 +2092,15 @@ export function community({
           if (contact != null)
             peer.minutesSinceContact = Math.floor((clock() - contact) / 60000);
         }
-        for (const place of here.places.slice(0, 12)) {
+        for (const place of here.places) {
           if (place.id === m.room || (place.host && place.host !== m.id))
             continue;
+          if (place.description) continue;
           const fixtures = scene(place.id).objects ?? [];
           place.services = fixtures
-            .filter((o) => o.offer || place.host)
+            .filter((o) => o.offer || o.activity || place.host)
             .slice(0, 4)
-            .map((o) => o.offer || o.name);
+            .map((o) => o.offer || o.activity?.title || o.name);
         }
         const messages = here.inbox.filter(
           (e) => e.kind === "speech" && direct(m, e),

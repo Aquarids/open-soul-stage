@@ -47,7 +47,9 @@ let dispose = () => {};
 let capture = () => null as string | null;
 let loaded!: (ok: boolean) => void;
 const finished = new Promise<boolean>((r) => (loaded = r));
+let photo: ReturnType<typeof sceneStage>["photo"] | undefined;
 defineExpose({
+  photo: () => photo?.(),
   sample: (kind: string) => (kind === "sight" ? capture() : null),
   ready: async () => (await finished) && (await changing),
 });
@@ -548,6 +550,7 @@ onMounted(async () => {
       canvas.remove();
     };
     render(performance.now());
+    photo = stage.photo;
     loaded(true);
   } catch {
     loaded(false);

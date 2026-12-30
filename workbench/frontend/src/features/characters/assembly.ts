@@ -137,6 +137,9 @@ export function sightLine(model: Model | null, rig: Record<string, T.Group>) {
     if (group && o.group !== "root" && o.bounds)
       blockers.set(group, new T.Box3().setFromObject(group));
   }
+  for (const [name, group] of Object.entries(rig))
+    if (/(?:^room:|\/)(?:building\.|canopy\.|house:)/.test(name))
+      blockers.set(group, new T.Box3().setFromObject(group));
   const ray = new T.Ray(),
     point = new T.Vector3();
   return (camera: T.Camera, target: T.Vector3) => {

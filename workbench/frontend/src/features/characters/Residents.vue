@@ -89,6 +89,7 @@ function tag(text: string, bg: string, w: number, h: number) {
   const sprite = new T.Sprite(
     new T.SpriteMaterial({ map, transparent: true, depthWrite: false }),
   );
+  sprite.userData.ui = true;
   sprite.scale.set(w, h, 1);
   return sprite;
 }

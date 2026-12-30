@@ -27,6 +27,7 @@ import {
   MessageCircle,
   ChevronRight,
   X,
+  Camera,
   CloudMoon,
   BedDouble,
   BrainCircuit,
@@ -67,6 +68,8 @@ import WorldEnvironment from "./WorldEnvironment.vue";
 import { weatherLabels } from "./weatherLabels";
 import InteractionStage from "./InteractionStage.vue";
 import Scenery from "./Scenery.vue";
+import { usePhoto } from "./photo";
+import PhotoPrint from "./PhotoPrint.vue";
 import { useVoice } from "./voice";
 type Message = {
   id: number;
@@ -1056,6 +1059,21 @@ async function changedWorld() {
     avatar.value = outfit.value || original.value;
   }
 }
+const { takePhoto, photo } = usePhoto(
+  () =>
+    spatial.value
+      ? stage3.value?.photo()
+      : scenery.value?.photo((ctx, area) =>
+          interaction.value?.paint(ctx, area, () => player.value?.photo()),
+        ),
+  () => ({
+    title: [p.value?.identity.name, world.value?.place.name]
+      .filter(Boolean)
+      .join(" · "),
+    clock: world.value?.clock,
+  }),
+  logStatus,
+);
 const toolbar = computed<BarAction[]>(() =>
   (
     [
@@ -1159,6 +1177,18 @@ const toolbar = computed<BarAction[]>(() =>
       },
       {
         category: "scene",
+        label: "拍照",
+        icon: Camera,
+        disabled:
+          !world.value ||
+          !!world.value.preparing ||
+          changing.value ||
+          !!photo.value,
+        note: "制作 1080p 拍立得照片，可题字",
+        run: takePhoto,
+      },
+      {
+        category: "scene",
         label: night.value ? "开灯" : "熄灯",
         icon: night.value ? Sun : Moon,
         supported: !!world.value?.lightKey,
@@ -1195,6 +1225,7 @@ const toolbar = computed<BarAction[]>(() =>
     class="room"
     :class="{ dim: night, collapsed: !historyOpen }"
   >
+    <PhotoPrint v-if="photo" :photo="photo" @close="photo = undefined" />
     <section
       class="conversation-scene"
       :class="{ gaming: activity && !world?.asleep, focused: expanded }"

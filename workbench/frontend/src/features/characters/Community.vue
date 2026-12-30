@@ -17,6 +17,7 @@ import {
   Logs,
   Settings2,
   Camera,
+  Focus,
   Compass,
   MessageCircle,
   Globe2,
@@ -31,6 +32,8 @@ import {
 import MarketDialog from "../../MarketDialog.vue";
 import type { Kind } from "../../marketTypes";
 import { useVoice } from "./voice";
+import { usePhoto } from "./photo";
+import PhotoPrint from "./PhotoPrint.vue";
 import PublicationButton from "./PublicationButton.vue";
 import ActivityTablet from "./Tablet.vue";
 import CardTable from "./CardTable.vue";
@@ -67,6 +70,22 @@ const mode = ref<"自由视角" | "跟随居民">("自由视角"),
   inside = ref(""),
   district = ref(""),
   stage = ref<InstanceType<typeof TownStage>>();
+const { takePhoto, photo } = usePhoto(
+  () => stage.value?.photo(),
+  () => {
+    const t = town.value;
+    const room = mode.value === "跟随居民" ? me.value?.room : district.value;
+    return {
+      title:
+        interior.value?.name ??
+        t?.rooms.find((r) => r.id === room)?.name ??
+        viewName.value ??
+        "世界",
+      clock: t && { ...t.time, received: t.received },
+    };
+  },
+  (reason) => (notice.value = reason),
+);
 const tabs = [
   { label: "居民", icon: UsersRound },
   { label: "镜头", icon: Camera },
@@ -140,6 +159,23 @@ const me = computed(
     town.value?.members.find((a) => a.id === selected.value) ??
     town.value?.members[0],
 );
+const districts = computed(() => {
+  const t = town.value;
+  if (!t) return [];
+  const list = t.rooms.filter(
+    (r) =>
+      !r.host ||
+      r.host === me.value?.id ||
+      !r.homeRoom ||
+      r.homeRoom === "home",
+  );
+  return list
+    .filter((r) => !t.map.doors?.[r.id])
+    .flatMap((r) => [
+      r,
+      ...list.filter((c) => t.map.doors?.[c.id]?.district === r.id),
+    ]);
+});
 const place = computed(() =>
   town.value?.rooms.find((a) => a.id === me.value?.room),
 );
@@ -516,6 +552,7 @@ onBeforeUnmount(() => {
     @pointerdown.capture="unlock"
     @keydown.capture="unlock"
   >
+    <PhotoPrint v-if="photo" :photo="photo" @close="photo = undefined" />
     <MarketDialog ref="market" @changed="imported" />
     <TownStage
       v-if="town"
@@ -531,6 +568,7 @@ onBeforeUnmount(() => {
         ].join('/')
       "
       :town="town"
+      :district="district"
       :room="view"
       :code="interior?.code ?? '@town'"
       :focus="mode === '跟随居民' ? (me?.id ?? '') : ''"
@@ -558,7 +596,7 @@ onBeforeUnmount(() => {
         <Store :size="16" />从市场导入世界
       </button>
       <button @click="toggle('镜头')">
-        <Camera :size="16" />{{ mode === "跟随居民" ? me?.name : mode }}
+        <Focus :size="16" />{{ mode === "跟随居民" ? me?.name : mode }}
         <span v-if="mode === '跟随居民' && me?.life?.activity" class="doing"
           >· {{ me.life.activity.name }}　{{
             activityText(me.life.activity)
@@ -577,6 +615,15 @@ onBeforeUnmount(() => {
         title="俯瞰小镇"
       >
         <Compass :size="17" />
+      </button>
+      <button
+        type="button"
+        title="制作 1080p 拍立得照片"
+        aria-label="拍照"
+        :disabled="!!photo"
+        @click="takePhoto"
+      >
+        <Camera :size="17" />拍照
       </button>
       <button v-if="town.table" @click="minimized = !minimized">
         {{ minimized ? "返回牌桌" : "收起牌桌" }}
@@ -1100,17 +1147,15 @@ onBeforeUnmount(() => {
           </template>
           <template v-else-if="panel === '地点'">
             <div
-              v-for="r in town.rooms.filter(
-                (r) =>
-                  !r.host ||
-                  r.host === me?.id ||
-                  !r.homeRoom ||
-                  r.homeRoom === 'home',
-              )"
+              v-for="r in districts"
+              :class="{ 'indoor-place': town.map.doors?.[r.id] }"
               :key="r.id"
               class="between"
             >
-              <button @click="r.indoor ? free(r.id) : chooseDistrict(r.id)">
+              <button
+                :title="r.description"
+                @click="r.indoor ? free(r.id) : chooseDistrict(r.id)"
+              >
                 {{ r.name }}
               </button>
               <button
@@ -1201,6 +1246,17 @@ onBeforeUnmount(() => {
               }}</small>
               <div class="actions">
                 <button
+                  v-if="o.activity"
+                  :disabled="
+                    !!me.trip || me.life?.activity?.name === o.activity.title
+                  "
+                  @click="
+                    request({ op: 'activity', target: 'facility:' + o.uid })
+                  "
+                >
+                  {{ o.activity.title }}
+                </button>
+                <button
                   v-for="op in o.actions"
                   :key="op"
                   @click="request({ op: 'use', operation: op, target: o.uid })"
@@ -1217,6 +1273,17 @@ onBeforeUnmount(() => {
   </main>
 </template>
 <style scoped>
+.indoor-place {
+  margin-left: 16px;
+  padding-left: 14px;
+  border-left: 1px solid #ffffff32;
+}
+.indoor-place button {
+  font-size: 13px;
+}
+.indoor-place button:first-child {
+  color: #d2d5ef;
+}
 .world-page {
   flex: 1 0 0;
   min-height: 320px;

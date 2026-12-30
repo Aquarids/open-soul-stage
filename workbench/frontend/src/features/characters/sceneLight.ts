@@ -6,7 +6,7 @@ import type { Environment } from "./environment";
 export function sceneLight(
   model: Model | null,
   rig: Record<string, T.Group>,
-  el: HTMLElement,
+  backdrop: (top: string, horizon: string) => void,
   sun: T.DirectionalLight,
   ambient: T.HemisphereLight,
 ) {
@@ -53,12 +53,10 @@ export function sceneLight(
       gold,
     );
     const horizon = new T.Color("#46567f").lerp(low, day);
-    el.style.background =
-      "linear-gradient(#" +
-      new T.Color("#151e43").lerp(top, day).getHexString() +
-      ",#" +
-      horizon.getHexString() +
-      " 58%,#647897)";
+    backdrop(
+      "#" + new T.Color("#151e43").lerp(top, day).getHexString(),
+      "#" + horizon.getHexString(),
+    );
     sun.intensity = dim ? 0.29 : 0.53 + day * (1.56 - cover * 1.15);
     ambient.intensity = dim ? 0.87 : 1.21 + day * (0.67 - cover * 0.37);
     for (const { role, group, surfaces } of layers) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount, nextTick } from "vue";
+import type { CameraFrame } from "./photo";
 import type { Stage } from "./environment";
 import type { World } from "./environment";
 const props = defineProps<{ stage?: Stage; url: string; world?: World }>();
@@ -140,7 +141,69 @@ onBeforeUnmount(() => {
   disposed = true;
   reset();
 });
-defineExpose({ present });
+function paint(
+  ctx: CanvasRenderingContext2D,
+  area: DOMRect,
+  frame: CameraFrame,
+) {
+  const presence = root.value,
+    actor = presence?.parentElement;
+  if (!presence || !actor) return;
+  const style = getComputedStyle(actor);
+  const opacity =
+    Number(style.opacity) * Number(getComputedStyle(presence).opacity);
+  if (style.visibility === "hidden" || !opacity || !actor.offsetHeight) return;
+  function draw(
+    el: HTMLCanvasElement | HTMLImageElement,
+    alpha: number,
+    bottom = false,
+  ) {
+    const box = el.getBoundingClientRect();
+    const w = el instanceof HTMLImageElement ? el.naturalWidth : el.width;
+    const h = el instanceof HTMLImageElement ? el.naturalHeight : el.height;
+    if (!w || !h || !box.width || !box.height || !alpha) return;
+    const k = Math.min(box.width / w, box.height / h);
+    ctx.globalAlpha = opacity * alpha;
+    ctx.drawImage(
+      el,
+      box.left - area.left + (box.width - w * k) / 2,
+      box.top - area.top + (box.height - h * k) * (bottom ? 1 : 0.5),
+      w * k,
+      h * k,
+    );
+  }
+  ctx.save();
+  const box = actor.getBoundingClientRect();
+  const shadow = getComputedStyle(actor, "::before");
+  const scale = box.height / actor.offsetHeight;
+  const offset = parseFloat(shadow.bottom) * scale || 0;
+  ctx.save();
+  ctx.translate(
+    box.left - area.left + box.width * 0.5,
+    box.bottom - area.top - offset - box.height * 0.02,
+  );
+  ctx.scale(box.width * 0.13, box.height * 0.02);
+  const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  shade.addColorStop(0, "#0a091d66");
+  shade.addColorStop(1, "#0a091d00");
+  ctx.fillStyle = shade;
+  ctx.globalAlpha = opacity;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+  const bodyOpacity = Number(
+    getComputedStyle(presence.firstElementChild!).opacity,
+  );
+  if (bodyOpacity) {
+    const surface = frame();
+    if (!surface) throw Error("avatar unavailable");
+    draw(surface, bodyOpacity);
+  }
+  for (const img of [held.value, lift.value, close.value])
+    if (img?.complete && img.naturalWidth)
+      draw(img, Number(getComputedStyle(img).opacity), true);
+  ctx.restore();
+}
+defineExpose({ present, paint });
 </script>
 <template>
   <div

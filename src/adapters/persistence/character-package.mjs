@@ -1,3 +1,4 @@
+import { validateTownPlan } from "../../modules/world/town.mjs";
 import { checkRoutes } from "../../modules/world/npc-assets.mjs";
 import { flatState } from "./worlds.mjs";
 import { decorOwner } from "./scene-ownership.mjs";
@@ -294,6 +295,7 @@ async function install(db, fd, binding, onInstall, market) {
               ),
           ),
       );
+      validateTownPlan(header.geometry.town);
       checkRoutes(header.geometry.town, header.addon.requires);
     }
     if (market.preview) return header.addon;

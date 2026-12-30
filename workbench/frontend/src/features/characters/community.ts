@@ -117,7 +117,8 @@ export type Town = import("./environment").Environment & {
     title: string;
     version: string;
     bounds: number[];
-    places: Record<string, { x: number; z: number }>;
+    places: Record<string, { x: number; z: number; view?: number[] }>;
+    doors: Record<string, { district: string }>;
     houses: { x: number; z: number; room: string; name: string }[];
   };
   running: boolean;
@@ -158,6 +159,7 @@ export type Town = import("./environment").Environment & {
     indoor?: boolean;
     host?: string;
     homeRoom?: string;
+    description?: string;
     code: string;
   }[];
   events: {

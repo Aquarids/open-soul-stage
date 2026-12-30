@@ -26,6 +26,7 @@ import {
   validFoot,
 } from "../../../../../src/modules/world/spatial.mjs";
 import { modelBox } from "../../../../../src/modules/avatar/motion/model-space.mjs";
+import { photoSize, type PaintActor } from "./photo";
 import { paintNature } from "./nature";
 import {
   inFront,
@@ -500,8 +501,7 @@ function illuminate(
     c.fillRect(0, 0, w, h);
   }
 }
-function sample(kind: "sight" | "hearing") {
-  if (kind === "hearing") return audio.sample();
+function compose(paint?: PaintActor) {
   const bg = photo.value,
     layer = canvas.value,
     { w, h, x, y, iw, ih } = viewport;
@@ -516,15 +516,46 @@ function sample(kind: "sight" | "hearing") {
     return null;
   const out = document.createElement("canvas"),
     ratio = Math.min(1, 960 / Math.max(w, h));
-  out.width = Math.round(w * ratio);
-  out.height = Math.round(h * ratio);
+  if (paint) Object.assign(out, photoSize(w, h));
+  else {
+    out.width = Math.round(w * ratio);
+    out.height = Math.round(h * ratio);
+  }
   const ctx = out.getContext("2d")!;
-  ctx.scale(ratio, ratio);
+  ctx.scale(out.width / w, out.height / h);
+  if (paint && iw < w) {
+    const zoom = Math.max(w / bg.naturalWidth, h / bg.naturalHeight) * 1.08;
+    const bw = bg.naturalWidth * zoom,
+      bh = bg.naturalHeight * zoom;
+    ctx.save();
+    ctx.fillStyle = "#23243b";
+    ctx.fillRect(0, 0, w, h);
+    ctx.filter = "blur(18px) brightness(0.55)";
+    ctx.drawImage(bg, (w - bw) * 0.5, (h - bh) * 0.83, bw, bh);
+    ctx.restore();
+  }
   ctx.drawImage(bg, x, y, iw, ih);
   ctx.drawImage(layer, 0, 0, w, h);
-  if (props.foreground?.width && props.world.place.objects?.length)
+  if (paint) {
+    if (props.world.lightsOff) {
+      ctx.save();
+      ctx.filter = "brightness(0.46) saturate(0.76)";
+      ctx.drawImage(out, 0, 0, w, h);
+      ctx.restore();
+    }
+    if (!props.world.asleep) paint(ctx, layer.getBoundingClientRect());
+  }
+  if (
+    props.foreground?.width &&
+    props.world.place.objects?.length &&
+    !props.world.asleep
+  )
     ctx.drawImage(props.foreground, 0, 0, w, h);
-  return out.toDataURL("image/jpeg", 0.82);
+  return out;
+}
+function sample(kind: "sight" | "hearing") {
+  if (kind === "hearing") return audio.sample();
+  return compose()?.toDataURL("image/jpeg", 0.82) ?? null;
 }
 function fieldOfView() {
   const { w, h, x, y, iw, ih } = viewport;
@@ -546,7 +577,7 @@ function fieldOfView() {
   });
   return { rect, widths, revision: props.world.place.revision };
 }
-defineExpose({ sample, fieldOfView });
+defineExpose({ sample, fieldOfView, photo: compose });
 function draw(time: number) {
   frame = requestAnimationFrame(draw);
   if (props.world.preparing) return;

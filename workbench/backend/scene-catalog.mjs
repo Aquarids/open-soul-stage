@@ -1,3 +1,4 @@
+import { districtSigns } from "../../src/modules/world/town.mjs";
 import { expandHome } from "../../src/modules/world/interiors.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -48,6 +49,11 @@ export function sceneCatalog(db, file, worlds) {
           Number(a.code === definition.home),
       )
       .flatMap((g) => expandHome(g).map(validateMesh));
+    for (const scene of installed) {
+      const lot = town?.town?.lots.find((l) => l.id === scene.code);
+      const signage = districtSigns(scene, lot?.doors ?? [], installed);
+      if (signage.length) scene.markers = signage;
+    }
     map = town;
     revision =
       current.id +

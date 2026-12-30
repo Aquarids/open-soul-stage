@@ -13,6 +13,7 @@ export interface Fixture {
   group: string;
   style?: { name?: string };
   actions: string[];
+  activity?: { kind: string; title: string; mode: "finite" | "open" };
   contents?: string;
   position?: Point;
   control?: Point;

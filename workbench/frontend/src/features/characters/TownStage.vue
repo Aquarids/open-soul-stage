@@ -12,6 +12,7 @@ const props = defineProps<{
   room: string;
   code: string;
   focus: string;
+  district: string;
   speaker: string;
   lip: number;
 }>();
@@ -33,7 +34,9 @@ const visible = computed(() =>
 const actors = ref<InstanceType<typeof Residents>>();
 let overview = () => {},
   locate: (id: string) => void = () => {};
+let photo: ReturnType<typeof sceneStage>["photo"] | undefined;
 defineExpose({
+  photo: () => photo?.(),
   overview: () => overview(),
   locate: (id: string) => locate(id),
 });
@@ -101,12 +104,12 @@ onMounted(async () => {
       return Math.max(
         22,
         (r - l + 10) / Math.max(0.4, camera.aspect) / 0.64,
-        (f - b + 12) / 0.54,
+        (f - b + 5) / 0.634,
       );
     };
     overview = () => {
       const [l, b, r, f] = props.town.map.bounds;
-      anchor.set((l + r) / 2, 0, (b + f) / 2);
+      anchor.set((l + r) / 2, 1.6, (b + f) / 2);
       theta = 0.08;
       pitch = 0.94;
       distance = overviewDistance();
@@ -115,10 +118,11 @@ onMounted(async () => {
     locate = (id) => {
       const lot = props.town.map.places[id];
       if (lot) {
-        anchor.set(lot.x, 1.68, lot.z);
-        theta = 0.12;
-        pitch = 0.36;
-        distance = 14;
+        const [height, zoom, elev, angle] = lot.view ?? [1.68, 14, 0.36, 0.12];
+        anchor.set(lot.x, height, lot.z);
+        theta = angle;
+        pitch = elev;
+        distance = zoom;
         first = false;
       }
     };
@@ -205,7 +209,10 @@ onMounted(async () => {
       const focus = residents.find((m) => m.id === props.focus);
       if (!framed && el.clientHeight && el.clientWidth) {
         camera.aspect = el.clientWidth / el.clientHeight;
-        if (outside.value && !focus) overview();
+        if (outside.value && !focus) {
+          if (props.district) locate(props.district);
+          else overview();
+        }
         framed = true;
       }
       if (focus && prevFocus !== props.focus) {
@@ -260,6 +267,7 @@ onMounted(async () => {
         outside.value ? t.crowd : undefined,
       );
       gl.render(scene, camera);
+      photo = stage.photo;
       frame = requestAnimationFrame(render);
     }
     cleanup = () => {

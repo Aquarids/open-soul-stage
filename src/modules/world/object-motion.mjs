@@ -43,9 +43,10 @@ export function clearPath(a, b, blocks) {
 export function planRoute(nav, objects, from, to) {
   const radius = nav?.radius ?? 0.28;
   const bounds = nav?.bounds ?? [-100, -100, 100, 100];
-  const blocks = objects
-    .filter((o) => o.bounds)
-    .map((o) => o.bounds.map((v, i) => v + (i < 2 ? -radius : radius)));
+  const blocks = [
+    ...(nav?.obstacles ?? []),
+    ...objects.filter((o) => o.bounds).map((o) => o.bounds),
+  ].map((b) => b.map((v, i) => v + (i < 2 ? -radius : radius)));
   const safe = (v) =>
     v[0] >= bounds[0] &&
     v[2] >= bounds[1] &&

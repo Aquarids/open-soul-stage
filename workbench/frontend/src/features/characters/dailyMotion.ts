@@ -26,6 +26,14 @@ export function poseAt(kind: string, t: number): Pose {
     slow = Math.sin(0.72 * t);
   const sip = (1 - Math.cos(1.22 * t)) * 0.5;
   switch (kind) {
+    case "exercise":
+      return {
+        left: 0.83 + 0.66 * a,
+        right: 0.83 - 0.66 * a,
+        tilt: 0.058 * s,
+        nod: 0.04 * slow,
+        reach: 0.51,
+      };
     case "drink":
       return {
         left: 0.18 + 0.07 * s,

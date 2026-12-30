@@ -163,7 +163,9 @@ export function director({
   const { shared: state, saveShared: save } = worlds;
   let pending;
   const publicRooms = () =>
-    scenes().filter((g) => !g.indoor && g.positions?.center);
+    scenes().filter(
+      (g) => (!g.indoor || g.environment?.public) && g.positions?.center,
+    );
   const time = (s, now) => {
     const t = localDay(s.pausedAt ?? now, zone());
     return {
@@ -508,7 +510,11 @@ export function director({
     if (s.script && !candidates.length && !active.length) return;
     let rooms = publicRooms()
       .slice(0, 32)
-      .map((g) => ({ id: g.code, name: g.title }));
+      .map((g) => ({
+        id: g.code,
+        name: g.title,
+        description: g.environment?.description,
+      }));
     if (!rooms.length) return;
     const people = attendance(rooms);
     const reason = observation(s, candidates, active, people, now);

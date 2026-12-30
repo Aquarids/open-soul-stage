@@ -259,7 +259,8 @@ function perform(name: string, clip?: CustomClip) {
   active.value = !clip && actions.some((a) => a.id === name) ? name : "";
   take.value++;
 }
-defineExpose({ perform, present, settled });
+let photoFrame: (() => HTMLCanvasElement) | undefined;
+defineExpose({ perform, present, settled, photo: () => photoFrame?.() });
 
 const pose = ref("自动");
 const guides = ref(false);
@@ -862,6 +863,13 @@ onMounted(async () => {
       destroyStage();
     };
     app.stage.addChild(model);
+    photoFrame = () => {
+      if ("render" in app) {
+        app.renderer.gl.clearColor(0, 0, 0, 0);
+        app.render();
+      }
+      return app.canvas as HTMLCanvasElement;
+    };
     host.value!.appendChild(app.canvas);
     if (props.spatialHeading) emit("surface", app.canvas as HTMLCanvasElement);
     const groups = model.internalModel?.motionManager.definitions ?? {};
@@ -895,6 +903,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   disposed = true;
+  photoFrame = undefined;
   if (props.spatialHeading) emit("surface", undefined);
   finishLeisure();
   endClip();
