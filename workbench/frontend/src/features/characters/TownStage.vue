@@ -15,6 +15,8 @@ const props = defineProps<{
   district: string;
   speaker: string;
   lip: number;
+  monitor?: HTMLCanvasElement;
+  performers?: InstanceType<typeof Residents>;
 }>();
 const emit = defineEmits<{
   enter: [room: string];
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   free: [];
   district: [room: string];
   status: [msg: string];
+  mix: [ctx: CanvasRenderingContext2D];
 }>();
 const outside = computed(() => props.code === "@town");
 const visible = computed(() =>
@@ -76,7 +79,10 @@ onMounted(async () => {
       atmosphere,
       orbit,
     } = stage;
-    const { draw, cast } = actors.value!.attach(stage, signal);
+    const { draw, cast } = (props.performers ?? actors.value!).attach(
+      stage,
+      signal,
+    );
     let anchor = new T.Vector3(),
       first = true,
       frame = 0,
@@ -266,7 +272,12 @@ onMounted(async () => {
         t.narrative.active,
         outside.value ? t.crowd : undefined,
       );
-      gl.render(scene, camera);
+      if (props.monitor && props.focus && !actor?.body.visible) {
+        frame = requestAnimationFrame(render);
+        return;
+      }
+      const ctx = stage.renderOutput(props.monitor);
+      if (ctx) emit("mix", ctx);
       photo = stage.photo;
       frame = requestAnimationFrame(render);
     }
@@ -301,6 +312,7 @@ onMounted(async () => {
 <template>
   <div ref="host" class="panorama">
     <Residents
+      v-if="!performers"
       ref="actors"
       :members="visible"
       :wind="(town.nature?.wind ?? 1) * (outside ? 1 : 0.24)"

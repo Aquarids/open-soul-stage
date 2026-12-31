@@ -9,6 +9,7 @@ export { validVersion, compareVersions };
 import { isRuntime, runtimeList } from "../runtimes/requirements.mjs";
 import { prepare } from "../runtimes/service.mjs";
 import { packageTypeMatches, idPattern } from "../world/world-pack.mjs";
+import { liveAdapter } from "../live/adapter.mjs";
 import { npcAsset } from "../world/npc-assets.mjs";
 import { supported } from "../world/dimensions.mjs";
 import { menuEntries, menuRegistry } from "./menu.mjs";
@@ -103,6 +104,9 @@ export function readAddon(input) {
   };
   if (entry === "asset")
     check(supported(spec).length === 1, "素材只属于一个世界");
+  if (entry === "live_adapter") {
+    return canonical({ ...spec, scope: "world", adapter: liveAdapter(input) });
+  }
   if (!Object.hasOwn(nativeEntries, id)) {
     if (entry === "asset" && input.layout === "npc")
       return npcAsset(spec, input);
@@ -607,7 +611,13 @@ export function workshop(db, ready = () => true, options = {}) {
           ? m.events.includes("invoke") && [loop, "shared"].includes(m.scope)
           : loop === "character" &&
             !m.builtin &&
-            !["activity", "display", "asset", "publication"].includes(m.entry),
+            ![
+              "activity",
+              "display",
+              "asset",
+              "publication",
+              "live_adapter",
+            ].includes(m.entry),
       )
       .map((m) => ({
         id: m.id,
@@ -709,9 +719,13 @@ export function workshop(db, ready = () => true, options = {}) {
         .filter(
           (m) =>
             !m.builtin &&
-            !["activity", "display", "asset", "publication"].includes(
-              m.entry,
-            ) &&
+            ![
+              "activity",
+              "display",
+              "asset",
+              "publication",
+              "live_adapter",
+            ].includes(m.entry) &&
             (m.entry !== "extension" ||
               (m.events.includes("invoke") && m.scope !== "world")),
         )

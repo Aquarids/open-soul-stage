@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { Settings2, Ghost, Music2, Globe2 } from "lucide-vue-next";
+import { Settings2, Ghost, Music2, Globe2, Radio } from "lucide-vue-next";
 import { navigationFailure, retryNavigation } from "./navigation";
 import { useRoute } from "vue-router";
 const route = useRoute();
 </script>
 <template>
   <header>
-    <RouterLink class="brand" to="/"
-      ><img src="/soulstage-64.png" alt="" width="30" height="30" /><span
-        >Soul Stage</span
-      ></RouterLink
-    >
+    <RouterLink class="brand" to="/">
+      <picture>
+        <source media="(max-width: 390px)" srcset="/soulstage-64.png" />
+        <img src="/soulstage-logo.png" alt="Soul Stage" width="166" height="42" />
+      </picture>
+    </RouterLink>
     <nav>
       <RouterLink
         to="/characters"
@@ -19,6 +20,9 @@ const route = useRoute();
       >
       <RouterLink to="/world" :class="{ active: route.path === '/world' }"
         ><Globe2 />世界</RouterLink
+      >
+      <RouterLink to="/live" :class="{ active: route.path === '/live' }"
+        ><Radio />直播</RouterLink
       >
       <RouterLink to="/music" :class="{ active: route.path === '/music' }"
         ><Music2 />音乐库</RouterLink

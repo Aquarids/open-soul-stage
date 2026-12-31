@@ -89,9 +89,11 @@ export async function testCapability(slot, config) {
     await imageClient({ ...config, size: "1024x1024" }, true)("Blue dot.");
     return;
   }
+  const limit =
+    config.provider === "deepseek" && config.thinking !== false ? 1024 : 64;
   const client = createLLM({
     ...config,
-    maxTokens: Math.min(config.maxTokens ?? 64, 64),
+    maxTokens: Math.min(config.maxTokens ?? limit, limit),
   });
   const probe = async (content) => {
     const result = await client.submit("check_connection", [

@@ -99,16 +99,20 @@ footer {
   border-bottom: 1px solid var(--line);
 }
 .brand {
-  font: 400 19px var(--serif);
-  letter-spacing: 0.08em;
-}
-.brand span {
-  position: relative;
-  top: 2px;
-  white-space: nowrap;
+  min-width: 0;
 }
 .brand img {
-  filter: drop-shadow(0 0 5px #167dff55);
+  display: block;
+  object-fit: contain;
+  max-width: min(166px, calc(90vw - 268px));
+}
+@media (max-width: 390px) {
+  .brand img {
+    width: 32px;
+    height: 32px;
+    max-width: none;
+    border-radius: 8px;
+  }
 }
 nav a {
   border-radius: 12px;

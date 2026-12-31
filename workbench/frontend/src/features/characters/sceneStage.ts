@@ -270,6 +270,35 @@ export function sceneStage(
     sun,
     hemi,
   );
+  function paintSky(output: HTMLCanvasElement) {
+    const ctx = output.getContext("2d")!;
+    const gradient = ctx.createLinearGradient(0, 0, 0, output.height);
+    gradient.addColorStop(0, skyTop);
+    gradient.addColorStop(0.58, skyHorizon);
+    gradient.addColorStop(1, "#647897");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, output.width, output.height);
+    ctx.drawImage(skyLayer, 0, 0, output.width, output.height);
+    return ctx;
+  }
+  function renderOutput(output?: HTMLCanvasElement) {
+    if (!output || !skyTop) {
+      gl.render(scene, camera);
+      return;
+    }
+    scene.traverseVisible((o) => {
+      if (o.userData.ui) o.visible = false;
+    });
+    if (
+      gl.domElement.width !== output.width ||
+      gl.domElement.height !== output.height
+    )
+      gl.setDrawingBufferSize(output.width, output.height, 1);
+    gl.render(scene, camera);
+    const ctx = paintSky(output);
+    ctx.drawImage(gl.domElement, 0, 0, output.width, output.height);
+    return ctx;
+  }
   function photo() {
     const canvas = gl.domElement;
     if (
@@ -284,14 +313,7 @@ export function sceneStage(
     const size = gl.getSize(new T.Vector2()),
       ratio = gl.getPixelRatio();
     Object.assign(output, photoSize(size.x, size.y));
-    const ctx = output.getContext("2d")!;
-    const gradient = ctx.createLinearGradient(0, 0, 0, output.height);
-    gradient.addColorStop(0, skyTop);
-    gradient.addColorStop(0.58, skyHorizon);
-    gradient.addColorStop(1, "#647897");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, output.width, output.height);
-    ctx.drawImage(skyLayer, 0, 0, output.width, output.height);
+    const ctx = paintSky(output);
     const hidden: T.Object3D[] = [];
     scene.traverseVisible((o) => {
       if (o.userData.ui) hidden.push(o);
@@ -332,6 +354,7 @@ export function sceneStage(
   }
   return {
     photo,
+    renderOutput,
     bed: makeBed(scene, model),
     updateFixtures: sceneFixtures(
       model,

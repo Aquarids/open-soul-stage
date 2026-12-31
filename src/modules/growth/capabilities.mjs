@@ -7,6 +7,18 @@ import {
 } from "./production.mjs";
 import { narrativeSpec } from "./narrative.mjs";
 export const policies = {
+  live: [
+    "思考与互动",
+    "直播互动策略",
+    "根据直播间热度、近期发言与观众支持调节注意力和接话意愿。发言权限、付费队列和时间窗口由平台约束。",
+    {
+      giftWeight: [0.1, 5],
+      freshness: [0, 3],
+      repeatPenalty: [0, 1],
+      initiative: [0, 2],
+    },
+    { viewers: 28, paid: 2, windowSeconds: 5, recentTurns: 3 },
+  ],
   narrative: narrativeSpec,
   npc: [
     "场景与环境",
@@ -267,6 +279,7 @@ export function coreWorlds(kind) {
   if (kind === "npc") return ["3d"];
   return [
     "life",
+    "live",
     "schedule",
     "narrative",
     "habits",

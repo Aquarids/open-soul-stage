@@ -24,6 +24,11 @@ import {
 } from "../../src/adapters/models/reasoning.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createLLM } from "../../src/adapters/models/llm.mjs";
+import {
+  deepSeekUrl,
+  deepSeekModels,
+  deepSeekEfforts,
+} from "../../src/adapters/models/deepseek.mjs";
 
 function normalizeUrl(value) {
   const url = new URL(value);
@@ -42,7 +47,24 @@ function normalizeUrl(value) {
       "",
     );
 }
+function deepSeekConfig(input, slot) {
+  const models = deepSeekModels(slot);
+  const model = input.model ?? models[0].id;
+  if (!models.some((m) => m.id === model)) throw Error("deepseek_model");
+  return {
+    ...input,
+    model,
+    url: deepSeekUrl,
+    protocol: "chat",
+    reasoningFormat: "deepseek",
+    effort: deepSeekEfforts.includes(input.effort) ? input.effort : "high",
+    temperature: null,
+    maxTokens: null,
+    timeout: 90,
+  };
+}
 function parse(input, current, slot) {
+  if (input.provider === "deepseek") input = deepSeekConfig(input, slot);
   if (slot === "music") {
     const { provider, model, seconds, timeout } = input;
     const url = normalizeUrl(input.url.trim()).replace(/\/music$/, "");
@@ -123,6 +145,7 @@ function parse(input, current, slot) {
   if (keep && (current.provider !== provider || current.url !== url))
     throw Error();
   const key = keep ? current.key : input.key.trim();
+  if (provider === "deepseek" && !key) throw Error("deepseek_key");
   if (!/^[\x21-\x7e]*$/.test(key)) throw Error();
   if (slot === "speech") {
     const instructions = input.instructions?.trim() || "",
@@ -171,6 +194,8 @@ function copySettings(source, target, slot) {
   const { url, key, timeout } = source;
   if (slot === "music") return { ...target, url, key, timeout };
   const data = { ...source };
+  if (data.provider === "deepseek" && ["vision", "sight"].includes(slot))
+    data.model = deepSeekModels(slot)[0].id;
   if (slot === "image" || slot === "speech") {
     if (data.provider !== "openai") data.provider = "compatible";
     if (slot === "image") data.size = target.size;
@@ -215,6 +240,21 @@ export function modelService(file, slot, env = {}, primary) {
     ...current,
   };
   if (slot === "speech") delete current.voice;
+  if (current.provider === "deepseek") {
+    if (![deepSeekUrl, deepSeekUrl + "/v1"].includes(current.url)) {
+      current.provider = "compatible";
+      if (current.reasoningFormat === "auto")
+        current.reasoningFormat = "deepseek";
+    } else {
+      current.url = deepSeekUrl;
+      if (
+        ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"].includes(
+          current.model,
+        )
+      )
+        current.model = "deepseek-flash";
+    }
+  }
   const required = requiredModels.includes(slot);
   if (required) current.disabled = false;
   const disabled = () => current.disabled === true;
@@ -328,6 +368,8 @@ export function modelService(file, slot, env = {}, primary) {
       if (disabled()) return send(409, { error: "请先启用此模型。" });
       if (copying) {
         const source = primary();
+        if (slot === "soul" && source.provider !== "deepseek")
+          return send(409, { error: "管理模型未配置 DeepSeek。" });
         if (!source.url || !source.model)
           return send(409, { error: "请先配置同组的主要模型并保存。" });
         const settings = copySettings(source, current, slot);
@@ -339,12 +381,18 @@ export function modelService(file, slot, env = {}, primary) {
       if (input.copyToken && input.copyToken !== draft?.copyToken)
         return send(409, { error: "复制的配置已失效，请重新复制主要模型。" });
       token = input.testToken;
+      if (listing && input.provider === "deepseek")
+        return send(200, { models: deepSeekModels(slot).map((m) => m.id) });
       config = parse(
         listing ? { ...input, model: "list" } : input,
         input.copyToken ? draft.settings : current,
         slot,
       );
-    } catch {
+    } catch (e) {
+      if (e.message === "deepseek_model")
+        return send(400, { error: "请选择当前功能支持的 DeepSeek 模型。" });
+      if (e.message === "deepseek_key")
+        return send(400, { error: "请填写 DeepSeek API Key。" });
       return send(400, {
         error:
           slot === "music"
@@ -435,7 +483,8 @@ export function modelService(file, slot, env = {}, primary) {
   }
   return {
     ...(required && {
-      secondary: (name) => modelService(file, name, {}, () => current),
+      secondary: (name, env = {}) =>
+        modelService(file, name, env, () => current),
     }),
     status,
     disabled,

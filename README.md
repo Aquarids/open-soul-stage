@@ -10,6 +10,8 @@
 
 在 [官方 Releases](https://github.com/Aquarids/open-soul-stage/releases) 的 **Assets** 中下载。Windows x64 选择 `Setup` 安装版或 `Portable` 免安装版。Mac 的 Apple 芯片选 `arm64`，Intel 芯片选 `x64`。打开 DMG 后，将 SoulStage 拖入「应用程序」。
 
+Windows 双击安装包默认仅为当前用户安装。需要为所有用户安装或更新全机安装时，右键点击安装包，选择「以管理员身份运行」。
+
 **首次打开**　Windows 版未签名，Mac 版仅有本地签名，未经 Apple 公证。只在确认文件来自官方发布页且未被篡改时继续。可将下载文件的 SHA-256 与同一版本的 `SHA256SUMS.txt` 对照。
 
 - **Windows** 若 SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息」，再选「仍要运行」。如果没有该选项，请勿关闭安全防护，可改用 Docker 版。[微软说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
@@ -31,9 +33,19 @@ sh deploy.sh
 
 ## 首次使用
 
+使用 DeepSeek 时，选择 Flash 或 V4 Pro，填写 API Key，测试并保存管理模型。点击「沿用 DeepSeek 配置，继续配置对话模型」，再测试并保存即可。思考模式可在「高级设置」中调整。
+
 1. 打开桌面版或 [Docker 工作台](http://127.0.0.1:3322/)，配置「天理 → 管理模型」和「灵魂 → 对话模型」，测试通过后保存。配音、生图等模型按需开启。
 2. 在[通讯录](http://127.0.0.1:3322/characters)点击「认识新伙伴」自己填写设定，或选择「从市场导入」，搜索角色后点「导入到通讯录」。
 3. 在[世界设置](http://127.0.0.1:3322/world?panel=settings)的「故事演绎」中，可选择自主叙事，或从市场安装故事和配套世界。选好故事后点击「应用叙事设置」，再开启自主活动。关闭页面后仍会调用模型。
+
+## 直播互动
+
+**只播画面和声音**　打开「直播 → 画面直播」，选择角色，开启「自主思考」和配音。在 B 站直播中心获取推流地址和串流密钥，填入后点击「开始公开推流」。无需安装互动包、申请开发者项目或用 OBS 录屏。直播期间保持导播页在前台。「仅启动导播」只在本机运行，适合预览或使用 OBS 采集。
+
+**弹幕互动（可选）**　在创意工坊安装「B 站直播互动」，展开「弹幕互动」单独连接。纯本地直连需要自己的[直播开放平台项目](https://open-live.bilibili.com/)、事件权限和主播身份码。也可以在本机环境变量中预设 `SOULSTAGE_BILIBILI_APP_ID`、`SOULSTAGE_BILIBILI_ACCESS_KEY_ID` 和 `SOULSTAGE_BILIBILI_ACCESS_KEY_SECRET`，重启后只需填写主播身份码。不要把密钥提交到仓库或打进安装包。
+
+「模拟试演」可测试弹幕、送礼和 SC，不对外推流。入选消息会发给对话模型。自主思考与世界同步，结束导播后世界可继续活动并消耗模型额度。
 
 ## 安装内容
 

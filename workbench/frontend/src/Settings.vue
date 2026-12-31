@@ -12,6 +12,12 @@ import {
   type Protocol,
 } from "../../../src/adapters/models/protocol.mjs";
 import { paths, type ModelSlot } from "./settingsRoutes";
+import {
+  deepSeekUrl,
+  deepSeekModels,
+  deepSeekEfforts,
+} from "../../../src/adapters/models/deepseek.mjs";
+import { useRoute } from "vue-router";
 import { ref, computed, watch, onMounted } from "vue";
 import {
   Image,
@@ -37,7 +43,7 @@ const providers = {
   elevenlabs: ["ElevenLabs", "https://api.elevenlabs.io/v1"],
   fish: ["Fish Audio", "https://api.fish.audio/v1"],
   openai: ["OpenAI", "https://api.openai.com/v1"],
-  deepseek: ["DeepSeek", "https://api.deepseek.com"],
+  deepseek: ["DeepSeek", deepSeekUrl],
   dashscope: [
     "阿里云百炼",
     "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -161,11 +167,16 @@ const groups = (["management", "soul"] as const).map((primary) => ({
   ),
 }));
 const mainSlot = groups.find((group) => group.items.includes(entry))?.primary;
-const mainLabel = entries.find((item) => item.slot === mainSlot)?.label;
+const mainLabel = entries.find(
+  (item) => item.slot === (slot === "soul" ? "management" : mainSlot),
+)?.label;
 const mandatory = slot === mainSlot;
 const image = slot === "image";
 const speech = slot === "speech";
 const music = slot === "music";
+const fromManagement =
+  slot === "soul" && useRoute().query.from === "management";
+const presets = deepSeekModels(slot);
 const sample = ref("");
 const choices: Record<string, string[]> = music
   ? { elevenlabs: providers.elevenlabs }
@@ -224,6 +235,18 @@ function slotState(key: ModelSlot) {
 
 const form = ref<Config>(),
   saved = ref<Config>();
+const deepSeek = computed(() => form.value?.provider === "deepseek");
+function prepareForm(data: Config) {
+  if (data.provider !== "deepseek") return data;
+  return {
+    ...data,
+    model: presets.some((m) => m.id === data.model) ? data.model : "",
+    effort:
+      data.effort === "low" || data.effort === "max"
+        ? data.effort
+        : ("high" as const),
+  };
+}
 const copied = ref<
   Pick<Config, "provider" | "url" | "hasKey"> & { copyToken: string }
 >();
@@ -235,7 +258,7 @@ const busy = ref(""),
 function load(data: Config) {
   copied.value = undefined;
   saved.value = { ...data };
-  form.value = data;
+  form.value = prepareForm(data);
   key.value = "";
   clear.value = false;
 }
@@ -250,8 +273,23 @@ async function read() {
   }
 }
 if (entry) await read();
+onMounted(() => {
+  if (
+    fromManagement &&
+    saved.value &&
+    !saved.value.configured &&
+    !saved.value.hasKey
+  )
+    void copyPrimary();
+});
 async function copyPrimary() {
-  if (busy.value || !mainSlot || mandatory || saved.value?.disabled) return;
+  if (
+    busy.value ||
+    !mainSlot ||
+    (mandatory && !fromManagement) ||
+    saved.value?.disabled
+  )
+    return;
   busy.value = "copy";
   error.value = "";
   notice.value = "";
@@ -269,7 +307,7 @@ async function copyPrimary() {
     const { copyToken, ...fields } = data;
     const { provider, url, hasKey } = fields;
     copied.value = { provider, url, hasKey, copyToken };
-    form.value = fields;
+    form.value = prepareForm(fields);
     clear.value = false;
     key.value = "";
     models.value = [];
@@ -327,14 +365,25 @@ const same = computed(
 function payload() {
   const data = form.value!;
   const keepKey = !!same.value && !key.value.trim() && !clear.value;
+  const credentials = {
+    key: key.value.trim(),
+    keepKey,
+    copyToken: keepKey ? copied.value?.copyToken : undefined,
+  };
+  if (deepSeek.value)
+    return {
+      provider: data.provider,
+      model: data.model,
+      ...credentials,
+      thinking: data.thinking,
+      effort: data.effort,
+    };
   const optional = (v: unknown) => (v === "" ? null : v);
   return {
     ...data,
     temperature: optional(data.temperature),
     maxTokens: optional(data.maxTokens),
-    key: key.value.trim(),
-    keepKey,
-    copyToken: keepKey ? copied.value?.copyToken : undefined,
+    ...credentials,
   };
 }
 async function discover() {
@@ -373,8 +422,14 @@ const preview = computed(() =>
 );
 function providerChanged() {
   const data = form.value!;
+  copied.value = undefined;
   data.url = providers[data.provider][1];
-  data.model = data.provider === "fish" ? "s3-pro" : "";
+  data.model =
+    data.provider === "deepseek"
+      ? presets[0].id
+      : data.provider === "fish"
+        ? "s3-pro"
+        : "";
   if (speech) {
     data.instructions = "";
     data.audioFormat = "wav";
@@ -382,7 +437,7 @@ function providerChanged() {
   data.protocol = image ? "images" : "auto";
   data.thinking = null;
   data.reasoningFormat = "auto";
-  data.effort = "medium";
+  data.effort = data.provider === "deepseek" ? "high" : "medium";
   key.value = "";
   clear.value = false;
 }
@@ -405,6 +460,10 @@ async function submit(event: Event) {
     sample.value = "";
   }
   if (!test && !testToken.value) return;
+  if (deepSeek.value && !same.value && !key.value.trim()) {
+    error.value = "请填写 DeepSeek API Key。";
+    return;
+  }
   busy.value = test ? "test" : "save";
   notice.value = "";
   error.value = "";
@@ -427,25 +486,28 @@ async function submit(event: Event) {
       void readAvailability();
       testToken.value = "";
     } else testToken.value = result.testToken;
-    notice.value = test
-      ? "连接成功。" +
-        ({
-          responses: "Responses。",
-          chat: "Chat Completions。",
-          images: "图片生成已通过，未测试编辑。",
-          speech: "配音合成已通过。",
-          music: "配乐已生成，可以试听。",
-        }[result.protocol as string] || "") +
-        (["watch", "video"].includes(result.tested)
-          ? "视频画面读取成功。"
-          : ["audio", "hearing"].includes(result.tested)
-            ? "音频输入成功。"
-            : image || speech || music
-              ? ""
-              : Object.keys(result.sent || {}).length
-                ? "本次发送的思考参数为 " + JSON.stringify(result.sent)
-                : "本次未发送思考参数。")
-      : "已保存，下一次请求将使用新配置。";
+    notice.value =
+      test && deepSeek.value
+        ? "连接成功，可以保存配置。"
+        : test
+          ? "连接成功。" +
+            ({
+              responses: "Responses。",
+              chat: "Chat Completions。",
+              images: "图片生成已通过，未测试编辑。",
+              speech: "配音合成已通过。",
+              music: "配乐已生成，可以试听。",
+            }[result.protocol as string] || "") +
+            (["watch", "video"].includes(result.tested)
+              ? "视频画面读取成功。"
+              : ["audio", "hearing"].includes(result.tested)
+                ? "音频输入成功。"
+                : image || speech || music
+                  ? ""
+                  : Object.keys(result.sent || {}).length
+                    ? "本次发送的思考参数为 " + JSON.stringify(result.sent)
+                    : "本次未发送思考参数。")
+          : "已保存，下一次请求将使用新配置。";
   } catch {
     error.value = "工作台连接失败，请重试。";
   } finally {
@@ -563,9 +625,20 @@ async function submit(event: Event) {
             class="btn primary"
             :to="{
               path: slot === 'soul' ? paths.management : paths.soul,
-              query: { setup: '1' },
+              query: {
+                setup: '1',
+                ...(slot === 'management' && saved.provider === 'deepseek'
+                  ? { from: 'management' }
+                  : {}),
+              },
             }"
-            >继续配置{{ slot === "soul" ? "管理模型" : "对话模型" }}</RouterLink
+            >{{
+              slot === "management" && saved.provider === "deepseek"
+                ? "沿用 DeepSeek 配置，"
+                : ""
+            }}继续配置{{
+              slot === "soul" ? "管理模型" : "对话模型"
+            }}</RouterLink
           >
           <RouterLink
             v-else-if="saved?.enabled"
@@ -625,6 +698,15 @@ async function submit(event: Event) {
               <option value="music_v2">Music v2</option>
             </select></label
           >
+          <label v-else-if="deepSeek"
+            >模型<select v-model="form.model" required>
+              <option v-if="!form.model" disabled value="">请选择模型</option>
+              <option v-for="m in presets" :key="m.id" :value="m.id">
+                {{ m.name }}
+              </option>
+            </select>
+            <small v-if="presets.length === 1">图像理解支持 Flash。</small>
+          </label>
           <label v-else
             >模型 · Model ID<input
               required
@@ -636,7 +718,7 @@ async function submit(event: Event) {
           <datalist id="model-ids">
             <option v-for="id in models" :key="id" :value="id" />
           </datalist>
-          <label class="full" v-if="!image && !speech && !music"
+          <label class="full" v-if="!deepSeek && !image && !speech && !music"
             >接口协议<select v-model="form.protocol">
               <option value="auto">自动选择</option>
               <option value="responses">Responses</option>
@@ -648,12 +730,16 @@ async function submit(event: Event) {
               }}。切换协议后请重新测试。</small
             >
           </label>
-          <small class="full" v-if="slot === 'video' || slot === 'watch'">{{
-            protocol === "responses"
-              ? "通过 /files 临时上传，使用 video_read 读取画面后清理代理文件。"
-              : "使用 video_url。连接本机代理时请选择 Responses。"
-          }}</small>
-          <label class="full"
+          <small
+            class="full"
+            v-if="!deepSeek && (slot === 'video' || slot === 'watch')"
+            >{{
+              protocol === "responses"
+                ? "通过 /files 临时上传，使用 video_read 读取画面后清理代理文件。"
+                : "使用 video_url。连接本机代理时请选择 Responses。"
+            }}</small
+          >
+          <label class="full" v-if="!deepSeek"
             >接口地址 · Base URL<input
               v-model="form.url"
               required
@@ -682,27 +768,32 @@ async function submit(event: Event) {
               v-model="key"
               type="password"
               autocomplete="new-password"
+              :required="deepSeek && !same"
               :disabled="clear"
               :placeholder="
                 same && !clear
                   ? copied
                     ? '留空使用复制的密钥'
                     : '已保存，留空沿用原密钥'
-                  : music
-                    ? '填写 ElevenLabs API Key'
-                    : '服务无需鉴权时可留空'
+                  : deepSeek
+                    ? '填写 DeepSeek API Key'
+                    : music
+                      ? '填写 ElevenLabs API Key'
+                      : '服务无需鉴权时可留空'
               "
           /></label>
-          <label v-if="same && !music" class="full clear"
+          <label v-if="same && !music && !deepSeek" class="full clear"
             ><input type="checkbox" v-model="clear" @change="key = ''" />{{
               copied ? "不使用复制的密钥" : "清除已保存的密钥"
             }}</label
           >
-          <small class="full" v-else-if="keySource?.hasKey && !same"
+          <small
+            class="full"
+            v-else-if="!deepSeek && keySource?.hasKey && !same"
             >地址或服务商已更改。如需密钥，请重新填写。</small
           >
           <div
-            v-if="!music && (!speech || form.provider !== 'fish')"
+            v-if="!deepSeek && !music && (!speech || form.provider !== 'fish')"
             class="full discovery"
           >
             <button
@@ -761,6 +852,29 @@ async function submit(event: Event) {
               >即时反应不调用工具，也不会朗读或打断对话。</small
             ></template
           >
+          <details v-else-if="deepSeek" class="full reasoning">
+            <summary>高级设置 · 思考模式</summary>
+            <div>
+              <label
+                >思考模式<select v-model="form.thinking">
+                  <option :value="null">跟随模型默认值</option>
+                  <option :value="true">开启</option>
+                  <option :value="false">关闭</option>
+                </select></label
+              >
+              <label v-if="form.thinking === true"
+                >思考强度<select v-model="form.effort">
+                  <option
+                    v-for="level in deepSeekEfforts"
+                    :key="level"
+                    :value="level"
+                  >
+                    {{ { low: "低", high: "高", max: "最高" }[level] }}
+                  </option>
+                </select></label
+              >
+            </div>
+          </details>
           <template v-else
             ><label
               >思考模式 · Enable Thinking<select v-model="form.thinking">
@@ -835,7 +949,7 @@ async function submit(event: Event) {
                 max="1000000"
                 placeholder="模型默认"
             /></label> </template
-          ><label v-if="slot !== 'reflex'"
+          ><label v-if="!deepSeek && slot !== 'reflex'"
             >请求超时（秒）<input
               v-model.number="form.timeout"
               required
@@ -874,6 +988,16 @@ async function submit(event: Event) {
   </main>
 </template>
 <style scoped>
+.reasoning summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.reasoning > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
 .discovery {
   display: flex;
   align-items: center;

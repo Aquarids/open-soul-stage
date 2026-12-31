@@ -18,6 +18,10 @@ const router = createRouter({
       component: () => import("./features/characters/Community.vue"),
     },
     {
+      path: "/live",
+      component: () => import("./features/characters/Live.vue"),
+    },
+    {
       path: "/music",
       component: () => import("./features/characters/MusicLibrary.vue"),
     },

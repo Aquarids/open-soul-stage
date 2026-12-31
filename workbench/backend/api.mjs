@@ -2,6 +2,7 @@ import { device } from "./device.mjs";
 import { videoReader } from "../../src/adapters/video/watch.mjs";
 import { sceneCatalog } from "./scene-catalog.mjs";
 import { publicationApi } from "./publications.mjs";
+import { liveApi } from "./live.mjs";
 import { communityApi } from "./community.mjs";
 import { initialization } from "../../src/modules/initialization/plan.mjs";
 import {
@@ -71,11 +72,11 @@ export function workbenchApi(file, env) {
     fileURLToPath(new URL("../../checkpoint/", import.meta.url));
   mkdirSync(directory, { recursive: true });
   const code = new DatabaseSync(join(directory, "code.sqlite"));
-  const soul = modelService(file, "soul", env);
+  const management = modelService(file, "management");
+  const soul = management.secondary("soul", env);
   const reflex = soul.secondary("reflex");
   const voice = soul.secondary("speech");
   const music = soul.secondary("music");
-  const management = modelService(file, "management");
   const evolution = management.secondary("evolution");
   const models = {
     management,
@@ -391,6 +392,7 @@ export function workbenchApi(file, env) {
     management: management.client,
   });
   const handlers = [
+    liveApi({ town: community.town, store, voices, worlds, growth, ready, env }),
     editions.api,
     screen.api,
     community,

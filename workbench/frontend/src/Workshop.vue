@@ -1657,6 +1657,11 @@ onMounted(() =>
           </div>
           <div class="actions">
             <RouterLink
+              v-if="item.active && item.entry === 'live_adapter'"
+              to="/live"
+              >进入直播间</RouterLink
+            >
+            <RouterLink
               v-if="item.active && item.need"
               :to="item.need === 'video' ? paths.watch : paths[item.need]"
               >模型设置</RouterLink
@@ -1670,9 +1675,13 @@ onMounted(() =>
             </button>
             <button
               v-if="
-                !['activity', 'asset', 'display', 'publication'].includes(
-                  item.entry,
-                )
+                ![
+                  'activity',
+                  'asset',
+                  'display',
+                  'publication',
+                  'live_adapter',
+                ].includes(item.entry)
               "
               class="btn"
               :disabled="busy"

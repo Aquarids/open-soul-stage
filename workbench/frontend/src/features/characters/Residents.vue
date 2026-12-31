@@ -28,6 +28,7 @@ const props = defineProps<{
     | "life"
   >[];
   contacts: Town["contacts"];
+  preload?: boolean;
   speaker?: string;
   wind?: number;
   lip?: number;
@@ -38,7 +39,9 @@ const emit = defineEmits<{ status: [msg: string] }>();
 const live = computed(() =>
   props.contacts.filter(
     (c) =>
-      c.form === "2d" && c.model && props.members.some((m) => m.id === c.id),
+      c.form === "2d" &&
+      c.model &&
+      (props.preload || props.members.some((m) => m.id === c.id)),
   ),
 );
 const players = new Map<string, { perform: (name: string) => void }>();
@@ -94,11 +97,13 @@ function tag(text: string, bg: string, w: number, h: number) {
   return sprite;
 }
 
-onBeforeUnmount(() => textures.forEach((v) => v.dispose()));
+const clearTextures = () => textures.splice(0).forEach((v) => v.dispose());
+onBeforeUnmount(clearTextures);
 function attach(
   { scene, camera, resident, bed }: ReturnType<typeof sceneStage>,
   signal: AbortSignal,
 ) {
+  signal.addEventListener("abort", clearTextures, { once: true });
   const cast = new Map<
     string,
     {

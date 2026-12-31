@@ -147,6 +147,9 @@ try {
         win: { icon },
         nsis: {
           oneClick: false,
+          perMachine: false,
+          allowElevation: false,
+          include: join(project, "install-mode.nsh"),
           allowToChangeInstallationDirectory: true,
           artifactName: "SoulStage-Setup-${version}-${arch}.${ext}",
         },

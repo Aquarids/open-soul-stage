@@ -2937,6 +2937,11 @@ export function community({
         throw e;
       }
     },
+    enqueueLive(id, event) {
+      if (!lookup(id) || sleeping(id))
+        return Promise.resolve({ skipped: true });
+      return agents.enqueue(id, event);
+    },
     connectAgents(value) {
       agents = value;
     },

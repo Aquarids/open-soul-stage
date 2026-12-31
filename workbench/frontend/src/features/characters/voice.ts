@@ -6,6 +6,19 @@ export function useVoice(path: string) {
   let context: AudioContext | undefined,
     source: AudioBufferSourceNode | undefined,
     analyser: AnalyserNode | undefined;
+  let output: MediaStreamAudioDestinationNode | undefined;
+  function stream() {
+    unlock();
+    if (!output) {
+      output = context!.createMediaStreamDestination();
+      analyser?.connect(output);
+      const silence = context!.createConstantSource();
+      silence.offset.value = 0;
+      silence.connect(output);
+      silence.start();
+    }
+    return output.stream;
+  }
   let ticket = 0,
     frame = 0;
   function unlock() {
@@ -24,8 +37,7 @@ export function useVoice(path: string) {
       source.onended = null;
       try {
         source.stop();
-      } catch {
-      }
+      } catch {}
       source.disconnect();
       source = undefined;
     }
@@ -34,13 +46,13 @@ export function useVoice(path: string) {
     lips.value = 0;
     playing.value = 0;
   }
-  async function play(id: number, start: () => void) {
+  async function play(id: number, start: () => void, query = "") {
     stop();
     unlock();
     const audio = context,
       n = ticket;
     if (!audio) throw Error();
-    const result = await fetch(path + "/audio/" + id);
+    const result = await fetch(path + "/audio/" + id + query);
     if (!result.ok) throw Error();
     const buffer = await audio.decodeAudioData(await result.arrayBuffer());
     if (n !== ticket) return;
@@ -53,6 +65,7 @@ export function useVoice(path: string) {
     const samples = new Float32Array(meter.fftSize);
     source.connect(meter);
     meter.connect(audio.destination);
+    if (output) meter.connect(output);
     source.onended = () => {
       if (n === ticket) stop();
     };
@@ -80,5 +93,5 @@ export function useVoice(path: string) {
     stop();
     void context?.close();
   });
-  return { lips, playing, unlock, stop, play };
+  return { lips, playing, unlock, stop, play, stream };
 }

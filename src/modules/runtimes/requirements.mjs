@@ -39,6 +39,7 @@ export const builtins = {
   placement: needs("ffmpeg"),
   scene: needs("ffmpeg"),
   music: needs("ffmpeg"),
+  stream: needs("ffmpeg"),
   document: needs("python"),
   office: needs("documents"),
   video: needs("python", "ffmpeg", "ffprobe"),
