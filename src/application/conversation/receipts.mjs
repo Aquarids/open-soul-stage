@@ -2,7 +2,7 @@ import { outcome } from "../../modules/behavior/goals.mjs";
 
 export function commitSleep(id, decision, services, queued) {
   if (decision.sleepFor === undefined) return;
-  if (queued) return "superseded";
+  if (queued && !decision.forcedRest) return "superseded";
   const memory = services.memory;
   try {
     if (!memory?.sleeping(id)) {

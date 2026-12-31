@@ -58,6 +58,9 @@ type Status = {
   pending: number;
   asleep: boolean;
   organizing: boolean;
+  backlog: number;
+  retryAt: number;
+  cognition: { percent: number; feeling: string; awakeMinutes: number };
   until: number;
   last: number;
   note: string;
@@ -136,11 +139,17 @@ async function sync(op = "") {
   } finally {
     if (!disposed && version === seq) {
       saving.value = false;
-      if (status.value?.organizing)
-        timer = window.setTimeout(() => sync(), 2600);
+      if (status.value?.organizing || status.value?.backlog || open.value)
+        timer = window.setTimeout(
+          () => sync(),
+          status.value?.organizing ? 2600 : 30000,
+        );
     }
   }
 }
+watch(open, (shown) => {
+  if (shown && !saving.value) void sync();
+});
 watch(
   () => props.asleep,
   () => {
@@ -183,22 +192,50 @@ defineExpose({
       </button>
     </div>
     <small v-if="error" role="alert">{{ error }}</small>
-    <small v-else-if="status?.asleep"
-      >{{
-        status.organizing ? "正在整理记忆与反思" : status.note || "睡眠中"
-      }}
-      · {{ date(status.until) }} 醒来</small
-    >
+    <small v-else-if="status && (status.asleep || status.backlog)">
+      <template v-if="status.asleep"
+        >睡眠中 · {{ date(status.until) }} 醒来</template
+      >
+      <template v-if="status.backlog"
+        >{{ status.asleep ? " · " : ""
+        }}{{
+          status.organizing ? "正在整理记忆与反思" : "整理暂停，等待自动续跑"
+        }}
+        · 剩余 {{ status.backlog }} 次</template
+      >
+    </small>
     <div v-if="open && status" class="detail">
       <div class="tools">
         <strong>{{ name }}的记忆</strong
         ><button aria-label="收起记忆" @click="open = false"><X /></button>
       </div>
+      <div class="tools">
+        <strong>认知疲劳</strong>
+        <span
+          >{{ status.asleep ? "休息中" : status.cognition.feeling }} ·
+          {{ status.cognition.percent }}%</span
+        >
+      </div>
+      <progress
+        aria-label="认知疲劳"
+        :value="status.cognition.percent"
+        max="100"
+      />
+      <small
+        >达到 90% 时，{{ name }} 会决定休息多久。<template
+          v-if="status.backlog && status.retryAt && !status.organizing"
+          >下次重试 {{ date(status.retryAt) }}。</template
+        ></small
+      >
       <small
         >{{ size(status.used) }} / {{ size(status.limit) }} · 最近
         {{ status.window }} 条原话</small
       >
-      <progress :value="status.used" :max="status.limit" />
+      <progress
+        aria-label="已用记忆容量"
+        :value="status.used"
+        :max="status.limit"
+      />
       <details v-if="status.development">
         <summary>
           后天性格与习惯 · {{ status.development.traits.length }}
@@ -293,9 +330,7 @@ defineExpose({
         >{{
           status.pending
         }}
-        条待整理。睡眠时按通用设置整理，使用灵魂模型可能产生费用。请点击「唤醒」叫醒{{
-          name
-        }}。</small
+        条待整理。每次入睡时按时间顺序整理，醒来后可继续。使用灵魂模型可能产生费用。</small
       >
       <h3>{{ hits ? "关联记忆" : "最近整理" }}</h3>
       <small v-if="!(hits ?? status.recent).length">{{

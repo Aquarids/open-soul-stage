@@ -61,6 +61,7 @@ export function continuousRunner(store, agents, services) {
     if (
       running.has(id) ||
       !agents.sleeping(id) ||
+      services.community?.restoring?.(id) ||
       services.community?.active?.(id)
     )
       return;

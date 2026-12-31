@@ -137,6 +137,8 @@ export function community({
   mood = () => undefined,
   sleeping = () => false,
   lastRest,
+  cognition,
+  workload,
   experience,
   captureLife,
   replayLife,
@@ -1543,6 +1545,7 @@ export function community({
           wake,
         );
         log(a, "醒来了");
+        offline.woke(a, wake);
         a.due = now;
         changed = true;
       }
@@ -2039,6 +2042,7 @@ export function community({
     jobs.set(m.id, controller);
     async function decide({
       profile: p,
+      cognition: mental,
       client: clientModel,
       signal,
       history,
@@ -2082,6 +2086,7 @@ export function community({
         if (lookedUp.length) here.lookupResults = lookedUp;
         here.table = tables.context(m.id);
         here.life = lifeView(m, clock(), zone());
+        here.life.cognition = mental;
         if (updates.length) here.activityUpdates = updates;
         here.sources = supply.routes(m);
         here.activities = menu(m, here.objects);
@@ -2552,6 +2557,8 @@ export function community({
     try {
       await agents.enqueue(m.id, {
         worldTurn: decide,
+        heard: m.inbox?.findLast((e) => e.kind === "speech")?.text,
+        onRest: (text) => log(m, text, "speech"),
         signal: controller.signal,
       });
     } catch (e) {
@@ -2618,13 +2625,13 @@ export function community({
     opportunities,
     captureLife,
     replayLife,
+    workload,
     policy,
     remember,
     recordRest,
     transaction: worlds.settleAbsence,
-    blocked: (m) =>
-      state.running ||
-      !!continuous?.active(m.id) ||
+    blocked: (m, restarting) =>
+      (!restarting && (state.running || !!continuous?.active(m.id))) ||
       sleeping(m.id) ||
       !!m.trip ||
       !!m.pending ||
@@ -2664,10 +2671,18 @@ export function community({
     story.tick();
     let changed = false;
     for (const m of state.members) {
-      if (refreshLife(m)) changed = true;
+      if (offline.busy(m.id)) continue;
+      let mustRest = false;
+      if (refreshLife(m)) {
+        changed = true;
+        mustRest =
+          state.running && !sleeping(m.id) && cognition?.(m.id).required;
+        if (mustRest) m.due = clock();
+      }
       if (offline.update(m, clock())) changed = true;
       if (
-        ((state.running && !tables.active(m.id)) ||
+        (mustRest ||
+          (state.running && !tables.active(m.id)) ||
           (pendingInput(m) && !(m.responseFailures >= 3))) &&
         !m.trip &&
         !jobs.has(m.id) &&
@@ -2682,6 +2697,7 @@ export function community({
   return {
     checkIn,
     settling: offline.pending,
+    restoring: offline.busy,
     findItem: supply.find,
     daily(id) {
       const m = lookup(id);
@@ -2944,6 +2960,10 @@ export function community({
     },
     connectAgents(value) {
       agents = value;
+      settle();
+      void offline
+        .restart((m) => state.running || continuous?.active(m.id))
+        .catch((e) => console.warn("[offline-life]", e.name));
     },
     tick,
     dispatch,

@@ -96,7 +96,7 @@ await sync();
             </button>
           </div>
           <small v-if="key === 'memoryModel'"
-            >睡眠时只整理本角色的新经历。使用灵魂模型可能产生费用，服务不可用时自动改用本地摘录。</small
+            >在线与离线推演中的每次入睡都会整理新经历。开启后按批调用灵魂模型，随后反思人格和关系，失败自动续跑，可能产生费用。关闭后仅在本机摘录。</small
           >
           <small v-else
             >{{ field.min }} 至 {{ field.max }} {{ field.unit }}，默认

@@ -8,8 +8,10 @@ export function checkpointApi(growth) {
     return {
       ...state,
       capabilities: capabilityList(state.versions),
-      initializationSource: growth.initializationSource(),
-      narrativeSource: growth.narrativeSource(),
+      initializationSource: growth.coreSource("initialization"),
+      narrativeSource: growth.coreSource("narrative"),
+      cognitionSource: growth.coreSource("cognition"),
+      restSource: growth.coreSource("rest"),
       versions: state.versions.filter(
         (v) => !["skill", "workflow"].includes(v.kind),
       ),
@@ -60,6 +62,10 @@ export function checkpointApi(growth) {
         await growth.reviseCore("initialization", input.reviseInitialization);
       else if (Object.hasOwn(input, "reviseNarrative"))
         await growth.reviseCore("narrative", input.reviseNarrative);
+      else if (Object.hasOwn(input, "reviseCognition"))
+        await growth.reviseCore("cognition", input.reviseCognition);
+      else if (Object.hasOwn(input, "reviseRest"))
+        await growth.reviseCore("rest", input.reviseRest);
       else if (Object.hasOwn(input, "switchTo"))
         growth.switchTo(input.switchTo);
       else if (input.rollback) growth.rollback(input.rollback);

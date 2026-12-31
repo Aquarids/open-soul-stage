@@ -49,6 +49,18 @@ const groups = computed(() =>
 );
 const programs = [
   {
+    kind: "cognition",
+    title: "认知疲劳",
+    field: "reviseCognition",
+    hint: "例如，降低短句闲聊带来的疲劳，让长时间专注更容易感到累。",
+  },
+  {
+    kind: "rest",
+    title: "休息与记忆整理调度",
+    field: "reviseRest",
+    hint: "例如，白天优先小睡半小时，离线积压的经历每批整理 16 条。",
+  },
+  {
     kind: "initialization",
     title: "初始化流程",
     field: "reviseInitialization",
@@ -76,7 +88,7 @@ function revise(program: (typeof programs)[number]) {
     goals.value[program.kind] = "";
     return program.kind === "initialization"
       ? "初始化流程已更新。新建角色时生效。"
-      : "叙事引擎已更新，下次编排时生效。";
+      : program.title + "已更新，下次调用时生效。";
   });
 }
 const schema = ref(1);
@@ -108,6 +120,8 @@ async function refresh(action?: () => Promise<string>) {
     sources.value = {
       initialization: state.initializationSource,
       narrative: state.narrativeSource,
+      cognition: state.cognitionSource,
+      rest: state.restSource,
     };
     canEvolve.value = state.canEvolve;
     current.value = state.current;

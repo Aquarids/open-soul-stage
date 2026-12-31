@@ -160,11 +160,15 @@ export function workbenchApi(file, env) {
   const library = musicLibrary(store.db);
   const settings = generalSettings(store.db, (input) => {
     if (input.memoryMiB !== undefined) memory.enforce();
+    if (input.memoryModel === 0) void memory.resume();
   });
   const continuous = continuousControl(store.db);
   const beds = sleepArt(store.db, models);
   const memory = characterMemory(store, {
     now: worlds.now,
+    zone: () => world.environment.zone(),
+    awakeSince: (id) =>
+      worlds.shared.members?.find((m) => m.id === id)?.life?.awake,
     growth,
     onSleep: (id) => {
       const s = growth.workshop.sessions.snapshot(id);
@@ -397,7 +401,7 @@ export function workbenchApi(file, env) {
     screen.api,
     community,
     dimensionApi(store, space, growth, memory, worlds),
-    characterPackageApi(store, file, voice),
+    characterPackageApi(store, file, voice, memory),
     workshopApi(growth, code, fetch, { store, worlds, library: libraryAssets }),
     checkpointApi(growth),
     growthApi(store, growth),

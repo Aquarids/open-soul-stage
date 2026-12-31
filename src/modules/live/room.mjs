@@ -127,7 +127,7 @@ export function liveRoom({
       available.map((h) =>
         enqueue(h.id, {
           signal,
-          async worldTurn({ profile, client, signal, affect }) {
+          async worldTurn({ profile, client, signal, affect, cognition }) {
             const context = {
               self: {
                 name: h.name,
@@ -136,6 +136,7 @@ export function liveRoom({
                 personality: profile.personality,
                 interests: profile.life?.interests,
                 emotion: affect,
+                cognition,
               },
               where: h.place,
               localTime: h.time,

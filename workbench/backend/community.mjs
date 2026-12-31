@@ -82,6 +82,8 @@ export function communityApi({
     sleeping: (id) => memory.sleeping(id),
     lastRest: memory.lastRest,
     recordRest: memory.recordRest,
+    cognition: memory.cognition,
+    workload: memory.workload,
     continuous,
     settings,
     policy,

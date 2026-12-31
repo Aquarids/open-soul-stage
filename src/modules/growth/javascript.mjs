@@ -169,6 +169,15 @@ export function validateCode(kind, steps, sample, context) {
       ),
     );
   }
+  if (kind === "rest")
+    cases.push({
+      ...policies.rest[4],
+      phase: "organize",
+      pending: 62,
+      attempts: 3,
+      offline: true,
+      batch: 24,
+    });
   if (kind === "initialization") {
     const example = policies.initialization[4];
     const answers = Object.fromEntries(

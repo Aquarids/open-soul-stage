@@ -3,7 +3,7 @@ import {
   readPackage,
 } from "../../src/adapters/persistence/character-package.mjs";
 
-export function characterPackageApi(store, file, voice) {
+export function characterPackageApi(store, file, voice, memory) {
   let importing = false;
   return async (req, res, next) => {
     const m = req.url.match(
@@ -50,6 +50,7 @@ export function characterPackageApi(store, file, voice) {
     importing = true;
     try {
       const result = await readPackage(store.db, req, voice.binding());
+      void memory.resume();
       return send(201, result);
     } catch (e) {
       console.warn("[character-package] import", e.code || e.name);

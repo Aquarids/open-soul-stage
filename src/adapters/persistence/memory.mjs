@@ -15,6 +15,10 @@ export function memoryStore(db, { settings, now = Date.now, growth }) {
  cursor INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
  sleeping_until INTEGER NOT NULL DEFAULT 0, sleep_cursor INTEGER NOT NULL DEFAULT 0, organized_at INTEGER NOT NULL DEFAULT 0,
  note TEXT NOT NULL DEFAULT '', quota_mib INTEGER);
+ CREATE TABLE IF NOT EXISTS memory_jobs(
+ owner TEXT NOT NULL REFERENCES memory_state(owner) ON DELETE CASCADE,
+ boundary INTEGER NOT NULL, started INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+ retry_at INTEGER NOT NULL DEFAULT 0, offline INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,boundary));
  CREATE TABLE IF NOT EXISTS memory_cards(
  id INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT NOT NULL REFERENCES memory_state(owner) ON DELETE CASCADE,
  source INTEGER NOT NULL,end_source INTEGER NOT NULL,who TEXT NOT NULL,text TEXT NOT NULL,tier TEXT NOT NULL,
@@ -72,13 +76,13 @@ export function memoryStore(db, { settings, now = Date.now, growth }) {
     return state(owner);
   }
   function atomic(fn) {
-    db.exec("BEGIN IMMEDIATE");
+    db.exec("SAVEPOINT memory_write");
     try {
       const out = fn();
-      db.exec("COMMIT");
+      db.exec("RELEASE memory_write");
       return out;
     } catch (e) {
-      db.exec("ROLLBACK");
+      db.exec("ROLLBACK TO memory_write; RELEASE memory_write");
       throw e;
     }
   }
@@ -91,7 +95,8 @@ export function memoryStore(db, { settings, now = Date.now, growth }) {
     if (used <= max) return;
     const instant = now();
     const candidates =
-      db.prepare(`SELECT id,bytes FROM memory_cards WHERE owner=?
+      db.prepare(`SELECT id,bytes FROM memory_cards c WHERE owner=?
+    AND NOT EXISTS (SELECT 1 FROM memory_jobs j WHERE j.owner=c.owner AND c.source<=j.boundary AND c.source>COALESCE((SELECT cursor FROM character_development WHERE owner=c.owner),0))
     ORDER BY memory_strength(tier,first_seen,last_seen,accessed,mentions,days,hits,importance,?),accessed,id`);
     for (const row of candidates.iterate(owner, instant)) {
       if (used <= max * 0.97) break;
@@ -322,8 +327,8 @@ export function memoryStore(db, { settings, now = Date.now, growth }) {
       )
         return;
       const span = (sources) => ({
-        source: sources[0].source,
-        end_source: sources.at(-1).end_source,
+        source: Math.min(...sources.map((s) => s.source)),
+        end_source: Math.max(...sources.map((s) => s.end_source)),
         first_seen: sources[0].first_seen,
         last_seen: Math.max(...sources.map((s) => s.last_seen)),
         mentions: Math.max(...sources.map((s) => s.mentions)),
@@ -369,6 +374,7 @@ export function memoryStore(db, { settings, now = Date.now, growth }) {
     });
   }
   return {
+    atomic,
     ensure,
     state,
     limit,
@@ -376,30 +382,73 @@ export function memoryStore(db, { settings, now = Date.now, growth }) {
     recall,
     finish,
     evict,
-    pending: (owner, through, batch = 24) =>
+    pending: ({ owner, boundary, started }, batch) =>
       db
         .prepare(
-          "SELECT * FROM memory_cards WHERE owner=? AND organized=0 AND source<=? ORDER BY id LIMIT ?",
+          "SELECT * FROM memory_cards WHERE owner=? AND organized=0 AND source<=? AND first_seen<=? ORDER BY first_seen,source LIMIT ?",
         )
-        .all(owner, through, batch),
-    sleep: (owner, until, target = 0) =>
+        .all(owner, boundary, started, batch),
+    pendingCount: ({ owner, boundary, started }) =>
       db
         .prepare(
-          "UPDATE memory_state SET sleeping_until=?,sleep_cursor=? WHERE owner=?",
+          "SELECT count(*) AS n FROM memory_cards WHERE owner=? AND organized=0 AND source<=? AND first_seen<=?",
         )
-        .run(until, target, owner),
-    interrupted: () =>
+        .get(owner, boundary, started).n,
+    sleep: (owner, until) =>
+      db
+        .prepare("UPDATE memory_state SET sleeping_until=? WHERE owner=?")
+        .run(until, owner),
+    workload(owner, after, at) {
+      return db
+        .prepare(
+          `SELECT min(first_seen) AS first, count(*) events,
+        coalesce(sum(length(c.text)),0) characters,
+        count(*) FILTER(WHERE first_seen>? AND (who IN ('用户','角色') OR s.kind='speech')) recentSpeech,
+        count(*) FILTER(WHERE who='事件' AND (s.kind IS NULL OR s.kind!='speech')) actions
+        FROM memory_cards c LEFT JOIN memory_social s ON s.message_id=c.source AND s.owner=c.owner
+        WHERE c.owner=? AND organized=0 AND source>? AND first_seen<=?`,
+        )
+        .get(at - 900000, owner, after, at);
+    },
+    enqueue(owner, boundary, started, offline) {
+      if (boundary > 0)
+        db.prepare(
+          "INSERT OR IGNORE INTO memory_jobs(owner,boundary,started,offline) VALUES(?,?,?,?)",
+        ).run(owner, boundary, started, Number(offline));
+    },
+    interrupted() {
+      atomic(() => {
+        db.exec(`INSERT OR IGNORE INTO memory_jobs(owner,boundary,started)
+          SELECT m.owner,m.sleep_cursor,coalesce(nullif(r.start,0),m.sleeping_until)
+          FROM memory_state m LEFT JOIN last_rest r ON m.owner=r.owner WHERE m.sleep_cursor>0;
+          UPDATE memory_state SET sleep_cursor=0 WHERE sleep_cursor>0`);
+      });
+      return db.prepare("SELECT DISTINCT owner FROM memory_jobs").all();
+    },
+    next: (owner) =>
       db
         .prepare(
-          "SELECT owner FROM memory_state WHERE sleeping_until>? AND sleep_cursor>0",
+          "SELECT *, count(*) OVER () AS remaining FROM memory_jobs WHERE owner=? ORDER BY started,boundary LIMIT 1",
         )
-        .all(now()),
-    complete: (owner, at, note) =>
-      db
-        .prepare(
-          "UPDATE memory_state SET sleep_cursor=0,organized_at=?,note=? WHERE owner=?",
-        )
-        .run(at, note, owner),
+        .get(owner),
+    defer({ owner, boundary }, retryAt) {
+      db.prepare(
+        "UPDATE memory_jobs SET attempts=attempts+1,retry_at=? WHERE owner=? AND boundary=?",
+      ).run(retryAt, owner, boundary);
+    },
+    complete({ owner, boundary, started }, note, commitReflection) {
+      atomic(() => {
+        commitReflection?.();
+        db.prepare("DELETE FROM memory_jobs WHERE owner=? AND boundary=?").run(
+          owner,
+          boundary,
+        );
+        db.prepare(
+          "UPDATE memory_state SET organized_at=?,note=? WHERE owner=?",
+        ).run(started, note, owner);
+        evict(owner);
+      });
+    },
     quota(owner, value) {
       atomic(() => {
         db.prepare("UPDATE memory_state SET quota_mib=? WHERE owner=?").run(

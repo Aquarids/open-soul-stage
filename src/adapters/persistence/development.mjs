@@ -22,12 +22,12 @@ export function developmentStore(store, now) {
   const contact = db.prepare("INSERT INTO memory_social VALUES(?,?,?,?,?,?,?)");
   const fresh = db.prepare(`WITH ranked AS (
  SELECT c.source,c.who,c.text,c.first_seen,s.actor,s.name,s.recipient,s.kind,s.channel,
- row_number() OVER(PARTITION BY COALESCE(s.actor,c.who) ORDER BY c.source DESC) AS recency
+ row_number() OVER(PARTITION BY COALESCE(s.actor,c.who) ORDER BY c.first_seen DESC,c.source DESC) AS recency
  FROM memory_cards c LEFT JOIN memory_social s ON s.owner=c.owner AND s.message_id=c.source
- WHERE c.owner=? AND c.source>? AND c.source<=? AND c.who IN ('用户','角色','事件'))
- SELECT * FROM ranked ORDER BY recency<=4 DESC,source DESC LIMIT 64`);
+ WHERE c.owner=? AND (c.source>? OR c.first_seen>?) AND c.source<=? AND c.first_seen<=? AND c.who IN ('用户','角色','事件'))
+ SELECT * FROM ranked ORDER BY recency<=4 DESC,first_seen DESC,source DESC LIMIT 64`);
   const digests = db.prepare(
-    "SELECT text FROM memory_cards WHERE owner=? AND source>? AND end_source<=? AND who='摘要' ORDER BY source DESC LIMIT 6",
+    "SELECT text FROM memory_cards WHERE owner=? AND (end_source>? OR first_seen>?) AND end_source<=? AND first_seen<=? AND who='摘要' ORDER BY first_seen DESC,source DESC LIMIT 6",
   );
   function read(id) {
     const row = get.get(id);
@@ -38,10 +38,11 @@ export function developmentStore(store, now) {
           state: { traits: [], relationships: [], reflections: [] },
         };
   }
-  function events(id, cursor, through) {
+  function events(range) {
+    const [id] = range;
     return fresh
-      .all(id, cursor, through)
-      .sort((a, b) => a.source - b.source)
+      .all(...range)
+      .sort((a, b) => a.first_seen - b.first_seen || a.source - b.source)
       .map((r, i) => {
         const actor =
           r.actor === id || r.who === "角色"
@@ -98,28 +99,29 @@ export function developmentStore(store, now) {
         );
       return row.id;
     },
-    async reflect(id, through, soul, signal, cancelled) {
+    async reflect(id, through, client, signal, at) {
       const { cursor, state } = read(id);
       if (cursor >= through) return;
-      const episodes = events(id, cursor, through);
+      const last = db
+        .prepare("SELECT organized_at FROM memory_state WHERE owner=?")
+        .get(id).organized_at;
+      const range = [id, cursor, last, through, at];
+      const episodes = events(range);
       if (!episodes.length) return;
-      const client = soul?.();
-      if (!client) return "反思待下次整理";
       const result = await reflect(
         client,
         JSON.parse(store.read(id)),
         state,
         episodes,
         digests
-          .all(id, cursor, through)
+          .all(...range)
           .reverse()
           .map((row) => row.text),
         signal,
       );
-      if (signal.aborted || cancelled()) return;
-      const next = evolve(state, result, episodes, now());
-      put.run(id, through, JSON.stringify(next));
-      return "已完成反思";
+      signal.throwIfAborted();
+      const next = evolve(state, result, episodes, at);
+      return () => put.run(id, through, JSON.stringify(next));
     },
   };
 }

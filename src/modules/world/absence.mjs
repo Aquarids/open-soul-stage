@@ -14,6 +14,7 @@ import {
   recordLife,
   advanceLife,
 } from "../behavior/life.mjs";
+import { cognitiveLoad, scheduleRest } from "../memory/cognition.mjs";
 import { consumeItem, makeItem } from "./work.mjs";
 import { portion } from "./inventory.mjs";
 import { roomKey, roomNames } from "./interiors.mjs";
@@ -98,6 +99,7 @@ export function absenceRequest(
   realm,
   weather,
   sleepMinutes,
+  cognition,
 ) {
   const span = Math.floor((to - from) / minute);
   const life = lifeView(m, from, zone);
@@ -118,6 +120,7 @@ export function absenceRequest(
         ? roomNames[m.room.split(":")[2] ?? "home"]
         : (m.locationName ?? "外出中"),
       needs: life.needs,
+      cognition,
       feelings: life.feelings,
       awakeMinutes: life.awakeMinutes,
       lastSleepMinutes: life.lastSleepMinutes,
@@ -160,7 +163,7 @@ export function absenceRequest(
     {
       role: "system",
       content:
-        "作为角色，从给定起点向前推演对话间隙的生活。只知道起点时的状态，不要倒推一个理想终点。依据性格、习惯、未完计划、时间、天气和当时的饥渴困意自行选择接下来怎么过，考虑前一项带来的变化。夜间按实际选择睡觉、晚睡或熬夜，只有 sleep 算睡眠，保持清醒的夜晚记录具体在做什么。可以不进食，不必满足每个需求。没有活动的时间可留白。只使用 actions 中的选项，按时间先后且不重叠，不能重复消耗不存在的物品。使用自家设施即到相应房间。不可替其他角色或用户行动、对话、赠送物品或虚构外部结果。只记录已经发生的事，除仍在睡觉外所有活动都应在区间内完成。若此时还没睡醒，填预计完整睡眠时长。跨多天时给每天留出时间。只调用工具。",
+        "作为角色，从给定起点向前推演对话间隙的生活。只知道起点时的状态，不要倒推一个理想终点。依据性格、习惯、未完计划、时间、天气和当时的饥渴困意自行选择接下来怎么过，考虑前一项带来的变化。夜间按实际选择睡觉、晚睡或熬夜，只有 sleep 算睡眠，保持清醒的夜晚记录具体在做什么。可以不进食，不必满足每个需求。没有活动的时间可留白。认知疲劳达到90%时必须决定休息时长，白天也可小睡。只使用 actions 中的选项，按时间先后且不重叠，不能重复消耗不存在的物品。使用自家设施即到相应房间。不可替其他角色或用户行动、对话、赠送物品或虚构外部结果。只记录已经发生的事，除仍在睡觉外所有活动都应在区间内完成。若此时还没睡醒，填预计完整睡眠时长。跨多天时给每天留出时间。只调用工具。",
     },
     { role: "user", content: JSON.stringify(data) },
   ];
@@ -182,6 +185,9 @@ export function projectAbsence({
   events,
   serial,
   allowSleeping = true,
+  initialLoad,
+  sleepMinutes = 480,
+  policy,
 }) {
   const state = { itemSerial: serial };
   const bag = structuredClone(m.bag),
@@ -192,11 +198,77 @@ export function projectAbsence({
     rest;
   const add = (at, kind, title, extra = {}) =>
     rows.push({ at, kind, title, room, ...extra });
-  for (const a of events) {
+  function goHome(key, start) {
+    const own = "home:" + m.id;
+    const dest = key === "home" ? own : own + ":" + key;
+    if (room !== dest && !room.startsWith(own)) {
+      room = own;
+      add(start, "return", "回到家");
+    }
+    room = dest;
+  }
+  let wakeAt = from - (initialLoad?.awakeMinutes ?? 0) * minute;
+  let inputs = initialLoad && { ...initialLoad };
+  function sleep(start, end) {
+    const until = allowSleeping ? end : Math.min(end, to);
+    rest = { start, until };
+    add(start, "sleep", "在卧室入睡", { until });
+    if (until <= to)
+      add(
+        until,
+        "wake",
+        "醒来，睡了 " + Math.round((until - start) / minute) + " 分钟",
+        { minutes: (until - start) / minute },
+      );
+    wakeAt = cursor = until;
+    if (inputs)
+      inputs = {
+        events: 1,
+        actions: 1,
+        characters: 12,
+        stress: 0,
+        recentSpeech: 0,
+      };
+  }
+  function restBefore(limit) {
+    if (!inputs || !options.has("sleep")) return;
+    for (let stamp = cursor; stamp <= limit && stamp < to;) {
+      const elapsed = (stamp - from) / minute;
+      const load = cognitiveLoad(
+        m.id,
+        {
+          ...inputs,
+          awakeMinutes: Math.floor((stamp - wakeAt) / minute),
+          recentSpeech: elapsed >= 15 ? 0 : inputs.recentSpeech,
+          stress: inputs.stress * 2 ** (-elapsed / 4),
+        },
+        policy,
+      );
+      if (load.required) {
+        const plan = scheduleRest(
+          m.id,
+          stamp,
+          zone,
+          sleepMinutes,
+          load,
+          policy,
+          { pending: inputs.events, offline: true },
+        );
+        goHome(options.get("sleep").key, stamp);
+        sleep(stamp, stamp + plan.minutes * minute);
+        stamp = cursor;
+      } else {
+        if (stamp === limit) break;
+        stamp = Math.min(limit, stamp + (load.percent >= 87 ? 1 : 30) * minute);
+      }
+    }
+  }
+  for (const a of events
+    .filter((e) => Number.isInteger(e?.after))
+    .sort((a, b) => a.after - b.after)) {
     const action = options.get(a?.op);
     if (
       !action ||
-      !Number.isInteger(a.after) ||
       !Number.isInteger(a.minutes) ||
       a.minutes < 1 ||
       a.minutes > 1440
@@ -207,6 +279,8 @@ export function projectAbsence({
     if (start < cursor || start >= to || (at > to && action.kind !== "sleep"))
       continue;
     let { kind, title, key, product, productType, source, itemId } = action;
+    restBefore(kind === "sleep" ? start - 1 : at - 1);
+    if (start < cursor) continue;
     if (kind === "consume") {
       const item = source
         ? created.get(source)?.find((v) => bag.includes(v))
@@ -231,26 +305,9 @@ export function projectAbsence({
         { amount, item: { ...item }, minutes: a.minutes },
       );
     } else {
-      if (key) {
-        const own = "home:" + m.id;
-        const dest = key === "home" ? own : own + ":" + key;
-        if (room !== dest && !room.startsWith(own)) {
-          room = own;
-          add(start, "return", "回到家");
-        }
-        room = dest;
-      }
+      if (key) goHome(key, start);
       if (kind === "sleep") {
-        const until = allowSleeping ? at : Math.min(at, to);
-        rest = { start, until };
-        add(start, "sleep", "在卧室入睡");
-        if (until <= to)
-          add(
-            until,
-            "wake",
-            "醒来，睡了 " + Math.round((until - start) / minute) + " 分钟",
-            { minutes: (until - start) / minute },
-          );
+        sleep(start, at);
       } else if (product) {
         const item = makeItem(state, product, productType);
         bag.push(item);
@@ -273,8 +330,14 @@ export function projectAbsence({
         add(at, kind, title, { minutes: a.minutes });
       }
     }
+    if (inputs && kind !== "sleep") {
+      inputs.events++;
+      inputs.actions++;
+      inputs.characters += rows.at(-1).title.length + 7;
+    }
     cursor = at;
   }
+  restBefore(to);
   return { rows, room, rest, bag, itemSerial: state.itemSerial };
 }
 
@@ -396,9 +459,8 @@ export function localPlan(m, options, from, to, zone, sleepMinutes) {
 export function recordAbsence(
   m,
   rows,
-  { state, worlds, remember, recordRest, rest },
+  { state, worlds, remember, recordRest },
 ) {
-  if (rest) recordRest(m.id, rest.start, rest.until);
   for (const e of rows) {
     const text = "离线推演 · " + e.title;
     const row = {
@@ -423,6 +485,7 @@ export function recordAbsence(
       { offline: true, minutes: e.minutes, amount: e.amount, item: e.item },
     );
     remember?.(m.id, text, row);
+    if (e.kind === "sleep") recordRest(m.id, e.at, e.until);
   }
   state.events = state.events.slice(-180);
 }
@@ -440,6 +503,7 @@ export function offlineLife({
   opportunities,
   captureLife,
   replayLife,
+  workload,
   policy,
   remember,
   recordRest,
@@ -478,9 +542,14 @@ export function offlineLife({
     }
     return false;
   }
-  async function restore(m, to, config, saveId) {
+  async function restore(m, to, config, saveId, restarting) {
     const base = current()[m.id];
-    if (!base || !config.offlineMinutes || changed(m, base) || blocked(m)) {
+    if (
+      !base ||
+      !config.offlineMinutes ||
+      changed(m, base) ||
+      blocked(m, restarting)
+    ) {
       mark(m, to);
       return 0;
     }
@@ -503,6 +572,7 @@ export function offlineLife({
       realm.blockedActions,
     );
     const atStart = { ...m, life: base.life };
+    const initialLoad = workload?.(m.id, from, base.life.awake);
     let events;
     const model = config.offlineModel ? provider() : null;
     if (model) {
@@ -517,6 +587,7 @@ export function offlineLife({
           realm,
           base.weather,
           config.sleepMinutes,
+          initialLoad && cognitiveLoad(m.id, initialLoad, policy),
         );
         events = await inferAbsence(model, input, AbortSignal.timeout(18000));
       } catch (e) {
@@ -530,7 +601,7 @@ export function offlineLife({
       epoch !== m.epoch ||
       changed(m, base) ||
       lastDialogue(m) !== dialogue ||
-      blocked(m) ||
+      blocked(m, restarting) ||
       zone() !== tz
     )
       return 0;
@@ -540,6 +611,9 @@ export function offlineLife({
       from,
       to,
       zone: tz,
+      initialLoad,
+      policy,
+      sleepMinutes: config.sleepMinutes,
       events:
         events ??
         localPlan(atStart, options, from, to, tz, config.sleepMinutes),
@@ -563,7 +637,6 @@ export function offlineLife({
         worlds,
         remember,
         recordRest,
-        rest: plan.rest,
       });
       mark(m, finish, finish);
     });
@@ -576,14 +649,14 @@ export function offlineLife({
     );
     return plan.rows.length;
   }
-  async function resume(select) {
+  async function resume(select, restarting = false) {
     const to = clock(),
       config = settings(),
       saveId = worlds.current().id;
     const count = await Promise.all(
       state.members.filter(select).map((m) => {
         if (!pending.has(m.id)) {
-          const task = restore(m, to, config, saveId)
+          const task = restore(m, to, config, saveId, restarting)
             .catch((e) => {
               console.warn("[offline-life]", m.name, e.message?.slice(0, 120));
               return 0;
@@ -599,6 +672,16 @@ export function offlineLife({
   }
   return {
     update,
+    woke: mark,
+    busy: (id) => pending.has(id),
+    restart(select) {
+      const delay = settings().offlineMinutes * minute;
+      if (!delay) return Promise.resolve(0);
+      return resume(
+        (m) => select(m) && clock() - current()[m.id]?.at > delay,
+        true,
+      );
+    },
     checkIn: (select = () => true) => resume(select),
     pending: () => (pending.size ? Promise.all(pending.values()) : undefined),
   };

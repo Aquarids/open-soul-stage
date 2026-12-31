@@ -89,6 +89,28 @@ export async function stepAgent(
   services,
   signal,
 ) {
+  const cognition = services.memory?.cognition?.(profile.id);
+  if (cognition?.required) {
+    const turn = await services.memory.decideRest(
+      profile.id,
+      profile,
+      client,
+      signal,
+      event.message,
+      cognition,
+    );
+    if (turn.speech && event.voice !== false && services.voice) {
+      const ctx = { events: turn.events, voice: () => services.voice(profile) };
+      await executePlan(
+        { calls: [{ name: "speak", text: turn.speech }] },
+        ctx,
+        signal,
+        12000,
+      );
+      turn.audio = ctx.audio;
+    }
+    return turn;
+  }
   const workshop = services.growth?.workshop;
   const runtime = workshop?.runtime;
   const { skills, search } = characterTools(
@@ -198,6 +220,7 @@ export async function stepAgent(
   }
   let catalog;
   const facts = {
+    cognition,
     development: services.memory?.outlook?.(
       profile.id,
       null,
@@ -1436,7 +1459,11 @@ async function liveLoop(id, store, services, agent, initial, profile, client) {
       let timedOut = result?.status === "timeout";
       let delivered =
         decision.performance === "sing" ? 1 : countSpeech(decision.speech);
-      while (!timedOut && decision.followups.length) {
+      while (
+        !timedOut &&
+        decision.followups.length &&
+        !services.memory?.cognition?.(id).required
+      ) {
         const current = worn(
           wardrobeFor(services, id, services.world?.snapshot?.(id)),
         );
@@ -1572,14 +1599,61 @@ export function characterAgents(store, services) {
         }
         const profile = JSON.parse(store.read(id));
         const client = services.soul();
-        if (!client || !profile?.done) throw Error("unavailable");
+        if (!profile?.done) throw Error("unavailable");
+        const cognition = services.memory?.cognition?.(id);
+        if (!client && !cognition?.required) throw Error("unavailable");
+        async function finish(result) {
+          if (
+            !agent.queue.length &&
+            services.memory &&
+            !services.memory.sleeping(id) &&
+            !agent.controller.signal.aborted
+          ) {
+            const load = services.memory.cognition?.(id);
+            if (load?.required) {
+              const rest = await services.memory.decideRest(
+                id,
+                profile,
+                client,
+                agent.controller.signal,
+                undefined,
+                load,
+              );
+              if (
+                commitSleep(id, rest, services, agent.queue.length) === "done"
+              ) {
+                if (result) result.worldChanged = true;
+                event.push?.({ type: "world" });
+              }
+            }
+          }
+          resolve(result);
+        }
         if (event.worldTurn) {
           const signal = AbortSignal.any([
             agent.controller.signal,
             event.signal,
           ]);
           signal.throwIfAborted();
+          if (cognition?.required) {
+            const rest = await services.memory.decideRest(
+              id,
+              profile,
+              client,
+              signal,
+              event.heard,
+              cognition,
+            );
+            if (rest.speech) event.onRest?.(rest.speech);
+            if (
+              commitSleep(id, rest, services, agent.queue.length) === "failed"
+            )
+              throw Error("未能进入睡眠");
+            resolve({ asleep: true, pass: true });
+            continue;
+          }
           const result = await event.worldTurn({
+            cognition,
             profile,
             client,
             signal,
@@ -1637,13 +1711,28 @@ export function characterAgents(store, services) {
             );
             if (status === "failed") throw Error("未能进入睡眠");
           }
-          resolve(result);
+          await finish(result);
           continue;
         }
         if (event.live) {
-          resolve(
+          await finish(
             await liveLoop(id, store, services, agent, event, profile, client),
           );
+          continue;
+        }
+        if (cognition?.required) {
+          const rest = await stepAgent(
+            client,
+            profile,
+            [],
+            event,
+            services,
+            agent.controller.signal,
+          );
+          const recorded = store.recordTurn(id, event, rest);
+          recorded.worldChanged =
+            commitSleep(id, rest, services, agent.queue.length) === "done";
+          resolve(recorded);
           continue;
         }
         const approval = proposalGate();
@@ -1692,7 +1781,7 @@ export function characterAgents(store, services) {
         services.community?.gesture?.(id, turn.action);
         if (commitSleep(id, turn, services, agent.queue.length) === "done")
           recorded.worldChanged = true;
-        resolve(recorded);
+        await finish(recorded);
       } catch (e) {
         reject(e);
       }

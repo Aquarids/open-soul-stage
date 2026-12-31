@@ -8,6 +8,7 @@ import { developer } from "../workshop/developer.mjs";
 import { createHash } from "node:crypto";
 import { questions } from "../initialization/questions.mjs";
 import { narrativeSource } from "./narrative.mjs";
+import { memorySources } from "../memory/cognition.mjs";
 import { defaultSource } from "../initialization/plan.mjs";
 import { isPolicy, policies, policyContract } from "./capabilities.mjs";
 import { workshop } from "../workshop/registry.mjs";
@@ -36,6 +37,12 @@ import {
 } from "./workflow.mjs";
 import { chooseStudy } from "./initiative.mjs";
 import { contract, validate, execute, inputs, fields } from "./program.mjs";
+const coreSources = {
+  initialization: defaultSource,
+  narrative: narrativeSource,
+  production: productionSource,
+  ...memorySources,
+};
 const parse = (r) => ({
   ...r,
   steps: JSON.parse(r.steps),
@@ -316,14 +323,7 @@ export function growthService(db, evolution, options = {}) {
     const js =
       isPolicy(kind) || base[0]?.op === "js" || info.language === "javascript";
     const source = js
-      ? (base[0]?.body ??
-        (kind === "production"
-          ? productionSource
-          : kind === "narrative"
-            ? narrativeSource
-            : kind === "initialization"
-              ? defaultSource
-              : "return {};"))
+      ? (base[0]?.body ?? coreSources[kind] ?? "return {};")
       : undefined;
     if (!canEvolve()) throw Error("自进化已关闭");
     const manager = evolution.client();
@@ -683,13 +683,9 @@ export function growthService(db, evolution, options = {}) {
     canStudy,
     initializationActive: () =>
       !!active("initialization", policies.initialization[1]),
-    initializationSource: () => {
-      const row = active("initialization", policies.initialization[1]);
-      return row ? parse(row).steps[0].body : defaultSource;
-    },
-    narrativeSource: () => {
-      const row = active("narrative", policies.narrative[1]);
-      return row ? parse(row).steps[0].body : narrativeSource;
+    coreSource(kind) {
+      const row = active(kind, policies[kind][1]);
+      return row ? parse(row).steps[0].body : coreSources[kind];
     },
     reviseCore(kind, goal) {
       if (!canEvolve()) throw Error("自进化已关闭");

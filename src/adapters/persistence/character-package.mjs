@@ -23,7 +23,7 @@ const owners = {
   profile:
     "avatar_refs avatar_models avatar_attire avatar_workspace avatar_repairs avatar_feedback avatar_files",
   owner:
-    "world_forms wearable_links extension_state memory_state memory_cards memory_links memory_social character_development character_choices reminders calendar_dates last_rest creations wardrobe avatar_calibration sleep_art locations surroundings stage_art stage_stock stage_presence stage_plates stage_heading stage_body furniture furniture_checks stage_layout dressing_pages dressing_sets dressing_drafts dressing_cache wardrobe_items",
+    "world_forms wearable_links extension_state memory_state memory_jobs memory_cards memory_links memory_social character_development character_choices reminders calendar_dates last_rest creations wardrobe avatar_calibration sleep_art locations surroundings stage_art stage_stock stage_presence stage_plates stage_heading stage_body furniture furniture_checks stage_layout dressing_pages dressing_sets dressing_drafts dressing_cache wardrobe_items",
 };
 const filters = new Map();
 for (const [field, tables] of Object.entries(owners))
@@ -50,7 +50,7 @@ for (const [tables, where] of [
   for (const table of tables.split(" ")) filters.set(table, { where });
 const ids = {
   messages:
-    "messages.id memory_social.message_id character_development.cursor message_audio.message_id character_choices.message_id character_bond.last_input memory_state.cursor memory_state.sleep_cursor memory_cards.source memory_cards.end_source last_rest.boundary",
+    "messages.id memory_social.message_id character_development.cursor message_audio.message_id character_choices.message_id character_bond.last_input memory_state.cursor memory_state.sleep_cursor memory_jobs.boundary memory_cards.source memory_cards.end_source last_rest.boundary",
   avatar_refs:
     "avatar_refs.id avatar_repairs.revision avatar_workspace.selected avatar_workspace.model_ref avatar_feedback.revision avatar_materials.revision avatar_mouths.revision avatar_faces.revision avatar_rear.revision",
   avatar_feedback: "avatar_feedback.id",
