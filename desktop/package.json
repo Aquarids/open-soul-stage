@@ -1,0 +1,19 @@
+{
+  "name": "soulstage-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "SoulStage 互动式陪伴工作台",
+  "author": "Soul Stage",
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node build.mjs dev",
+    "dist": "node build.mjs",
+    "dist:win": "node build.mjs win32 x64",
+    "dist:mac": "node build.mjs darwin"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  }
+}

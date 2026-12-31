@@ -1,0 +1,169 @@
+{
+  "soulstage.runtime.documents": {
+    "version": "0.1.0",
+    "name": "文档提取",
+    "description": "提取 PDF 和 DOC 正文。桌面版使用 Apache Tika 3.4.0，Docker 使用预装工具。",
+    "requires": {
+      "soulstage.runtime.java": "25.0.5"
+    },
+    "targets": {
+      "any": {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-app/3.4.0/tika-app-3.4.0.jar",
+        "sha256": "c59db2203a85f3019f863ae2ece714d786d35f1c2e5852f9f0f7bf8382345857",
+        "size": 64861036,
+        "format": "file",
+        "entry": "tika.jar"
+      }
+    }
+  },
+  "soulstage.runtime.ffmpeg": {
+    "version": "6.0.0",
+    "name": "FFmpeg",
+    "description": "画面合成、转身检修和音视频转换。",
+    "requires": {},
+    "targets": {
+      "darwin-arm64": {
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64.gz",
+        "sha256": "8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa",
+        "size": 19246198,
+        "format": "gzip",
+        "entry": "ffmpeg"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-x64.gz",
+        "sha256": "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106",
+        "size": 25296431,
+        "format": "gzip",
+        "entry": "ffmpeg"
+      },
+      "win32-x64": {
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-win32-x64.gz",
+        "sha256": "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77",
+        "size": 29581307,
+        "format": "gzip",
+        "entry": "ffmpeg.exe"
+      }
+    }
+  },
+  "soulstage.runtime.ffprobe": {
+    "version": "6.0.0",
+    "name": "FFprobe",
+    "description": "读取视频尺寸、编码和时长。",
+    "requires": {},
+    "targets": {
+      "darwin-arm64": {
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-arm64.gz",
+        "sha256": "d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be",
+        "size": 19207077,
+        "format": "gzip",
+        "entry": "ffprobe"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-x64.gz",
+        "sha256": "d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186",
+        "size": 25239438,
+        "format": "gzip",
+        "entry": "ffprobe"
+      },
+      "win32-x64": {
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-win32-x64.gz",
+        "sha256": "f309e6223ad89d2fe54bccd420a7709b66fd27540674e92309578ed491a43c8d",
+        "size": 29521644,
+        "format": "gzip",
+        "entry": "ffprobe.exe"
+      }
+    }
+  },
+  "soulstage.runtime.java": {
+    "version": "25.0.5",
+    "name": "Java 运行环境",
+    "description": "制作 Live2D 模型及桌面版文档提取。",
+    "requires": {},
+    "targets": {
+      "darwin-arm64": {
+        "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+        "sha256": "70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5",
+        "size": 56303568,
+        "format": "archive",
+        "entry": "jdk-25.0.5.1+2-jre/Contents/Home/bin/java"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz",
+        "sha256": "fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639",
+        "size": 42215950,
+        "format": "archive",
+        "entry": "jdk-25.0.5.1+2-jre/Contents/Home/bin/java"
+      },
+      "win32-x64": {
+        "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+        "sha256": "3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25",
+        "size": 58599439,
+        "format": "archive",
+        "entry": "jdk-25.0.5.1+2-jre/bin/java.exe"
+      }
+    }
+  },
+  "soulstage.runtime.psd2live": {
+    "version": "4.1.3",
+    "name": "PSD2Live",
+    "description": "将角色分层原画转换为可动模型。",
+    "requires": {
+      "soulstage.runtime.java": "25.0.5"
+    },
+    "targets": {
+      "any": {
+        "url": "https://github.com/tsunehimatoi/psd2live/releases/download/v4.1.3/PSD2Live-4.1.3-headless.jar",
+        "sha256": "3717990a84a503284279fa9c379994476a8dfae98e54c4549239fbc2f1e66159",
+        "size": 50692723,
+        "format": "file",
+        "entry": "headless.jar"
+      }
+    }
+  },
+  "soulstage.runtime.python": {
+    "version": "3.13.18",
+    "name": "Python",
+    "description": "角色模型包读写、文档解析和视频处理。",
+    "requires": {},
+    "targets": {
+      "darwin-arm64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8",
+        "size": 22986874,
+        "format": "archive",
+        "entry": "python/bin/python3.13"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0",
+        "size": 22515558,
+        "format": "archive",
+        "entry": "python/bin/python3.13"
+      },
+      "win32-x64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+        "sha256": "8eeb270d51cc9cd544cb6c314719f170b251859b61016ec7915494d016ef5932",
+        "size": 22419587,
+        "format": "archive",
+        "entry": "python/python.exe"
+      }
+    }
+  },
+  "soulstage.runtime.ytdlp": {
+    "version": "2026.12.12",
+    "name": "yt-dlp",
+    "description": "为观看视频技能解析支持的公开视频链接。",
+    "requires": {
+      "soulstage.runtime.python": "3.13.18"
+    },
+    "targets": {
+      "any": {
+        "url": "https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl",
+        "sha256": "76b13e5485f34841bf10807be1103bb9d8e0551c0aef9aedbfd0e8eb69d9d974",
+        "size": 3201786,
+        "format": "file",
+        "entry": "yt_dlp.whl"
+      }
+    }
+  }
+}

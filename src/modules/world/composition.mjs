@@ -6,6 +6,7 @@ import {
   sceneProp,
 } from "./prop-geometry.mjs";
 import { grounded, groundPlane } from "./ground.mjs";
+import { useTools } from "../runtimes/service.mjs";
 import { spawn } from "node:child_process";
 import { checkedImage, inspect } from "../../adapters/models/images.mjs";
 const clean = (x, n) => (typeof x === "string" ? x.trim().slice(0, n) : "");
@@ -62,7 +63,8 @@ export function composition(plan, limit) {
     ),
   };
 }
-export function frame(bytes, encode = false) {
+export async function frame(bytes, encode = false) {
+  const { ffmpeg } = await useTools("placement");
   const codec = bytes[0] === 255 ? "mjpeg" : bytes[0] === 82 ? "webp" : "png";
   const options = encode
     ? ["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "768x512"]
@@ -72,7 +74,7 @@ export function frame(bytes, encode = false) {
     : ["-vf", "scale=768:512", "-pix_fmt", "rgba", "-f", "rawvideo"];
   return new Promise((resolve, reject) => {
     const p = spawn(
-      "ffmpeg",
+      ffmpeg,
       [
         "-loglevel",
         "error",
@@ -84,7 +86,7 @@ export function frame(bytes, encode = false) {
         ...out,
         "pipe:1",
       ],
-      { timeout: 12000, stdio: ["pipe", "pipe", "ignore"] },
+      { windowsHide: true, timeout: 12000, stdio: ["pipe", "pipe", "ignore"] },
     );
     const chunks = [];
     p.stdout.on("data", (c) => chunks.push(c));

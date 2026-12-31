@@ -10,5 +10,6 @@ export const types = {
   world: "世界",
   story: "故事",
   scene: "场景",
+  runtime: "运行环境",
 };
 export type Kind = keyof typeof types;

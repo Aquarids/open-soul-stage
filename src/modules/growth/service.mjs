@@ -1,5 +1,6 @@
 import { openSchema } from "../../adapters/persistence/schema.mjs";
 import { coreWorlds } from "./capabilities.mjs";
+import { warm } from "../runtimes/service.mjs";
 import { marketCapabilities } from "./market.mjs";
 import { productionSource, controls } from "./production.mjs";
 import { emptyModels } from "../models/availability.mjs";
@@ -49,6 +50,15 @@ export function growthService(db, evolution, options = {}) {
  CREATE UNIQUE INDEX IF NOT EXISTS evolution_active ON evolution_versions(kind,title) WHERE status='active';`);
   db.exec(
     "CREATE TABLE IF NOT EXISTS core_worlds(revision INTEGER PRIMARY KEY REFERENCES evolution_versions(id) ON DELETE CASCADE,worlds TEXT NOT NULL)",
+  );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS core_runtimes(revision INTEGER PRIMARY KEY REFERENCES evolution_versions(id) ON DELETE CASCADE,deps TEXT NOT NULL)",
+  );
+  const dependencies = db.prepare(
+    "SELECT deps FROM core_runtimes WHERE revision=?",
+  );
+  const saveDeps = db.prepare(
+    "INSERT OR REPLACE INTO core_runtimes VALUES(?,?)",
   );
   const supportedRow = db.prepare(
     "SELECT worlds FROM core_worlds WHERE revision=?",
@@ -205,6 +215,10 @@ export function growthService(db, evolution, options = {}) {
             Date.now(),
           ).lastInsertRowid,
       );
+      if (old && trigger !== "market") {
+        const prior = dependencies.get(old.id);
+        if (prior) saveDeps.run(installed, prior.deps);
+      }
       if (isSkill(kind)) syncSkills();
       else snapshots.save(title, trigger);
       return installed;
@@ -618,6 +632,8 @@ export function growthService(db, evolution, options = {}) {
   function run(owner, row, state) {
     const mode = owner && options.dimension?.(owner);
     if (mode && !modesOf(row).includes(mode)) return {};
+    const deps = dependencies.get(row.id);
+    if (deps) warm(JSON.parse(deps.deps));
     try {
       if (row.steps[0]?.op === "js") {
         const result = runCode(row.kind, row.steps[0].body, context(state));
@@ -761,11 +777,13 @@ export function growthService(db, evolution, options = {}) {
         const add = db.prepare(
           "INSERT INTO evolution_versions(kind,title,parent,steps,patch,sources,status,created) VALUES(?,?,?,?,'[]','[]','active',?)",
         );
-        for (const { kind, title, steps, worlds } of extensions) {
+        for (const { kind, title, steps, worlds, requires } of extensions) {
           const prev = old.find((s) => s.kind === kind && s.title === title);
           if (
             prev &&
             prev.steps === JSON.stringify(steps) &&
+            (dependencies.get(prev.id)?.deps ?? "{}") ===
+              JSON.stringify(requires) &&
             JSON.stringify(modesOf(prev)) ===
               JSON.stringify(worlds ?? coreWorlds(kind))
           )
@@ -780,6 +798,8 @@ export function growthService(db, evolution, options = {}) {
               JSON.stringify(steps),
               Date.now(),
             ).lastInsertRowid;
+            if (Object.keys(requires).length)
+              saveDeps.run(revision, JSON.stringify(requires));
             if (worlds)
               db.prepare("INSERT INTO core_worlds VALUES(?,?)").run(
                 revision,

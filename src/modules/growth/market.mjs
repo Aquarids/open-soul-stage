@@ -45,6 +45,12 @@ export function marketCapabilities(
       throw Error("基础能力世界类型不匹配");
     const { extensions } = readManifest(value);
     const item = extensions[0];
+    const requires = item?.requires ?? {};
+    if (
+      source &&
+      JSON.stringify(source.requires ?? {}) !== JSON.stringify(requires)
+    )
+      throw Error("基础能力运行依赖与清单不一致。");
     if (
       !item ||
       item.title !== name ||
@@ -57,7 +63,7 @@ export function marketCapabilities(
       throw Error("基础能力与清单不匹配。");
     const prior = db
       .prepare(
-        "SELECT v.kind,v.title,v.steps,p.version FROM market_capabilities p JOIN evolution_versions v ON v.id=p.revision WHERE p.id=?",
+        "SELECT v.kind,v.title,v.steps,p.version,p.meta FROM market_capabilities p JOIN evolution_versions v ON v.id=p.revision WHERE p.id=?",
       )
       .all(id);
     for (const saved of prior) {
@@ -65,7 +71,9 @@ export function marketCapabilities(
         throw Error("同一 ID 不能更换基础能力。");
       if (
         saved.version === version &&
-        saved.steps !== JSON.stringify(item.steps)
+        (saved.steps !== JSON.stringify(item.steps) ||
+          JSON.stringify(JSON.parse(saved.meta).requires ?? {}) !==
+            JSON.stringify(requires))
       )
         throw Error("相同版本内容不同，请提高版本号。");
     }
@@ -83,6 +91,7 @@ export function marketCapabilities(
       author: source?.author ?? author,
       kind: item.kind,
       type: "capability",
+      requires,
       worlds: supported(value),
       tags: source?.tags ?? [],
     };
@@ -111,6 +120,11 @@ export function marketCapabilities(
             previous?.id ?? null,
             snapshots.pointer().epoch,
           );
+      if (Object.keys(requires).length)
+        db.prepare("INSERT OR REPLACE INTO core_runtimes VALUES(?,?)").run(
+          revision,
+          JSON.stringify(requires),
+        );
       db.prepare("INSERT OR REPLACE INTO core_worlds VALUES(?,?)").run(
         revision,
         JSON.stringify(meta.worlds),

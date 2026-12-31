@@ -1,3 +1,4 @@
+import { isRuntime } from "../../src/modules/runtimes/requirements.mjs";
 import { githubCatalog } from "../../src/modules/workshop/github.mjs";
 import {
   compareVersions,
@@ -165,6 +166,7 @@ export async function syncOfficial(
           : null;
         const deps = module?.requires ?? item.requires ?? {};
         for (const [id, version] of Object.entries(deps)) {
+          if (isRuntime(id)) continue;
           const dep = byId.get(id);
           if (
             !dep ||

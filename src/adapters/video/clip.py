@@ -10,6 +10,8 @@ import tempfile
 import urllib.parse
 import urllib.request
 
+FFMPEG = os.environ["SOULSTAGE_FFMPEG"]
+FFPROBE = os.environ["SOULSTAGE_FFPROBE"]
 MB = 1024 * 1024
 MAX_REMOTE = 128 * MB
 
@@ -17,6 +19,8 @@ def site(host, domain):
     return host == domain or host.endswith("." + domain)
 
 def public_source(page, file):
+    if os.environ.get("SOULSTAGE_YTDLP"):
+        sys.path.insert(0, os.environ["SOULSTAGE_YTDLP"])
     import yt_dlp
     host = urllib.parse.urlsplit(page).hostname
     if host == "www.bilibili.com":
@@ -98,7 +102,7 @@ def main():
             first=f.read(12)
         fmt="matroska" if first.startswith(b"\x1aE\xdf\xa3") else "mov"
         common=["-v","error","-protocol_whitelist","file","-f",fmt]
-        meta=json.loads(subprocess.check_output(["ffprobe",*common,"-select_streams","v:0","-show_entries","stream=width,height,duration,codec_name:format=duration","-of","json",src],timeout=8))
+        meta=json.loads(subprocess.check_output([FFPROBE,*common,"-select_streams","v:0","-show_entries","stream=width,height,duration,codec_name:format=duration","-of","json",src],timeout=8))
         stream=meta["streams"][0]
         duration=float(stream.get("duration") or meta["format"]["duration"])
         if not duration>start or stream["width"]*stream["height"]>3840*2160:
@@ -106,7 +110,7 @@ def main():
         seconds=min(90,duration-start)
 
 
-        base = ["ffmpeg", "-nostdin", "-y", *common, "-threads", "2",
+        base = [FFMPEG, "-nostdin", "-y", *common, "-threads", "2",
                 "-ss", str(start), "-i", src, "-t", str(seconds),
                 "-map", "0:v:0", "-an", "-sn", "-dn", "-map_metadata", "-1"]
         if not start and fmt=="mov" and stream.get("codec_name")=="h264" and os.path.getsize(src)<24*MB:
@@ -124,7 +128,7 @@ def main():
         result={"duration":round(duration,2),"start":start,"end":round(start+seconds,2),"title":title}
         if len(sys.argv)>3 and sys.argv[3]=="preview":
             try:
-                jpg=subprocess.check_output(["ffmpeg","-v","error","-nostdin","-threads","1","-ss",str(min(seconds/2,1)),"-i",out,"-frames:v","1","-vf","scale=320:200:force_original_aspect_ratio=decrease","-f","image2pipe","-c:v","mjpeg","-q:v","5","-"],timeout=6)
+                jpg=subprocess.check_output([FFMPEG,"-v","error","-nostdin","-threads","1","-ss",str(min(seconds/2,1)),"-i",out,"-frames:v","1","-vf","scale=320:200:force_original_aspect_ratio=decrease","-f","image2pipe","-c:v","mjpeg","-q:v","5","-"],timeout=6)
                 if 0<len(jpg)<65536:
                     result["frame"]=base64.b64encode(jpg).decode("ascii")
             except (OSError,subprocess.SubprocessError):

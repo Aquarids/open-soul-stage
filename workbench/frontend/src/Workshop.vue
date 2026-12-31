@@ -20,6 +20,7 @@ import {
   Globe2,
   BookOpen,
   RefreshCw,
+  Cpu,
   SlidersHorizontal,
 } from "lucide-vue-next";
 import { paths } from "./settingsRoutes";
@@ -171,6 +172,7 @@ const assetIcons = {
   skill: Boxes,
   asset: Boxes,
   capability: SlidersHorizontal,
+  runtime: Cpu,
   character: UserRound,
   skin: Shirt,
   outfit: Shirt,
@@ -333,7 +335,20 @@ function develop() {
     }
   });
 }
+type Runtime = {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  available: boolean;
+  loading: boolean;
+  error?: string;
+  system: boolean;
+  bytes: number;
+  requires: Record<string, string>;
+};
 const state = ref<{
+  runtimes: Runtime[];
   universe?: {
     current: { name: string; id: string; saveName: string };
     packs: { id: string; name: string }[];
@@ -362,6 +377,7 @@ const state = ref<{
   patches: Listing[];
   learned: Learned[];
 }>({
+  runtimes: [],
   canDevelop: false,
   trials: [],
   platform: [],
@@ -469,6 +485,33 @@ function actionFor(item: Listing) {
   if (!current) return "安装";
   const diff = compareVersions(item.version, current.version);
   return !diff ? "已安装" : diff > 0 ? "更新" : "本地版本较新";
+}
+const runtimeRows = computed(() =>
+  state.value.runtimes.filter(
+    (row) =>
+      matches(row) &&
+      (!online.value ||
+        listings.value.some(
+          (item) => item.id === row.id && item.version === row.version,
+        )),
+  ),
+);
+function prepareRuntime(row: Runtime) {
+  return run(async () => {
+    note.value = "正在准备" + row.name + "及其依赖…";
+    try {
+      const result = await api(
+        { id: row.id, version: row.version },
+        "/runtime",
+      );
+      state.value.runtimes = result.runtimes;
+      note.value = row.name + " 已就绪。";
+    } catch (e) {
+      note.value = "";
+      await load(true);
+      throw e;
+    }
+  });
 }
 function packageSize(item: Listing) {
   const seen = new Set<string>();
@@ -817,7 +860,7 @@ onMounted(() =>
     <div class="bar" v-if="!pickerKinds">
       <h2>{{ characterPicker ? "从市场导入" : "创意工坊" }}</h2>
       <button
-        v-if="!online && !characterPicker"
+        v-if="!online && !characterPicker && category !== 'runtime'"
         class="btn primary"
         :disabled="busy"
         @click="picker?.click()"
@@ -878,7 +921,7 @@ onMounted(() =>
       </button>
     </div>
     <OfficialPackages
-      v-if="!characterPicker && !online"
+      v-if="!characterPicker && !online && category !== 'runtime'"
       :key="category"
       v-model:busy="busy"
       :type="category"
@@ -1023,7 +1066,50 @@ onMounted(() =>
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <p v-if="note" role="status" class="good">{{ note }}</p>
-    <template v-if="online">
+    <template v-if="category === 'runtime'">
+      <div class="bar">
+        <p>
+          功能首次使用时自动准备，同一版本只下载一次。只使用工作台认可的官方发行文件。
+        </p>
+        <button class="btn" :disabled="busy" @click="load(true)">
+          <RefreshCw />刷新状态
+        </button>
+      </div>
+      <p v-if="!runtimeRows.length">
+        {{
+          query
+            ? "没有匹配的运行环境。"
+            : "当前目录没有匹配的官方运行环境。可在本地查看随工作台提供的版本。"
+        }}
+      </p>
+      <article class="runtime-row" v-for="row in runtimeRows" :key="row.id">
+        <Cpu class="symbol" />
+        <div class="detail">
+          <strong>{{ row.name }}</strong><small>v{{ row.version }}</small>
+          <small class="id">{{ row.id }}</small>
+          <p>{{ row.description }}</p>
+          <small v-for="(ver, id) in row.requires" :key="id"
+            >依赖 {{ id }} ≥ {{ ver }}</small
+          >
+          <small v-if="row.error" class="error">{{ row.error }}</small>
+          <small v-else-if="row.bytes"
+            >还需下载 {{ (row.bytes / 1048576).toFixed(1) }} MB</small
+          >
+        </div>
+        <span v-if="row.available" class="good">{{
+          row.system ? "系统预装" : "已就绪"
+        }}</span>
+        <button
+          v-else
+          class="btn"
+          :disabled="busy || row.loading"
+          @click="prepareRuntime(row)"
+        >
+          {{ row.loading ? "准备中" : row.error ? "重试" : "提前安装" }}
+        </button>
+      </article>
+    </template>
+    <template v-else-if="online">
       <p
         v-if="
           state.catalog.updated &&
@@ -1144,6 +1230,9 @@ onMounted(() =>
               >v{{ row.version }} · {{ row.author || "本地导入" }}</small
             ><small class="id">{{ row.id }}</small>
             <p>{{ row.description }}</p>
+            <small v-for="(v, id) in row.requires" :key="id"
+              >依赖 {{ id }} ≥ {{ v }}</small
+            >
           </div>
           <button
             class="btn"
@@ -1757,6 +1846,12 @@ details {
   flex: 1 1 220px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.runtime-row .detail > strong {
+  margin-right: 10px;
+}
+.runtime-row .detail > small:not(:first-of-type) {
+  display: block;
 }
 .symbol {
   color: var(--accent);

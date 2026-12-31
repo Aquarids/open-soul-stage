@@ -14,6 +14,7 @@ type Entry = {
   manifest: number[];
 };
 type Capability = {
+  requires?: Record<string, string>;
   kind: string;
   worlds?: string[];
   group: string;
@@ -185,7 +186,10 @@ onMounted(() => refresh());
         >
         <div>
           {{ cap.description
-          }}<small v-if="cap.active.length"
+          }}<small v-for="(version, id) in cap.requires" :key="id"
+            >运行依赖 · {{ id }} ≥ {{ version }}</small
+          >
+          <small v-if="cap.active.length"
             >生效中 · {{ cap.active.join("、") }}</small
           >
         </div>

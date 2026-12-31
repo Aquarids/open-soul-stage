@@ -6,6 +6,8 @@ import {
   compareVersions,
 } from "../../version.mjs";
 export { validVersion, compareVersions };
+import { isRuntime, runtimeList } from "../runtimes/requirements.mjs";
+import { prepare } from "../runtimes/service.mjs";
 import { packageTypeMatches, idPattern } from "../world/world-pack.mjs";
 import { npcAsset } from "../world/npc-assets.mjs";
 import { supported } from "../world/dimensions.mjs";
@@ -86,6 +88,7 @@ export function readAddon(input) {
       key !== id && idPattern.test(key) && validVersion(v),
       "依赖 ID 或最低版本无效。",
     );
+  runtimeList(requires);
   const spec = {
     format,
     id,
@@ -233,7 +236,7 @@ export function readAddon(input) {
       check(
         typeof asset === "string" &&
           Object.hasOwn(requires, asset) &&
-          Object.keys(requires).length === 1,
+          Object.keys(requires).filter((k) => !isRuntime(k)).length === 1,
         "请声明屏幕素材依赖",
       );
       check(
@@ -267,7 +270,9 @@ export function readAddon(input) {
   }
   if (Object.hasOwn(nativeEntries, id)) {
     check(
-      entry === nativeEntries[id] && !steps && !Object.keys(requires).length,
+      entry === nativeEntries[id] &&
+        !steps &&
+        Object.keys(requires).every(isRuntime),
       "该包只能使用对应的平台接口。",
     );
   } else {
@@ -316,6 +321,7 @@ function order(list) {
     check(!visiting.has(id), "功能之间存在循环依赖。");
     visiting.add(id);
     for (const [key, min] of Object.entries(requires)) {
+      if (isRuntime(key)) continue;
       const dep = all.get(key);
       check(
         dep &&
@@ -421,7 +427,9 @@ export function workshop(db, ready = () => true, options = {}) {
         if (step.op === "llm") needs.add(step.model);
       }
       const need = [...needs].find((n) => !ready(n)) ?? [...needs][0] ?? null;
-      const missing = Object.keys(m.requires).find((k) => !available.has(k));
+      const missing = Object.keys(m.requires).find(
+        (k) => !isRuntime(k) && !available.has(k),
+      );
       const reason = !enabled
         ? "已停用"
         : options.allowed?.(m.id) === false
@@ -672,11 +680,15 @@ export function workshop(db, ready = () => true, options = {}) {
           const skill = await loaders[item.entry]();
           skills[item.entry] = {
             ...skill,
-            run(ctx, call) {
+            async run(ctx, call) {
               check(
                 available(ctx.owner).some((m) => m.id === item.id),
                 "该附加功能已停用。",
               );
+              const deps = { ...item.requires };
+              if (item.entry === "watch_video" && ctx.media?.video)
+                delete deps["soulstage.runtime.ytdlp"];
+              await prepare(deps);
               return skill.run(
                 new Proxy(ctx, {
                   get(target, key) {
@@ -705,7 +717,7 @@ export function workshop(db, ready = () => true, options = {}) {
         )
         .map((m) => ({ id: m.id, kind: m.entry, title: m.name }));
     },
-    invoke(id, world, number, ctx, query) {
+    async invoke(id, world, number, ctx, query) {
       const m = available(ctx.owner).find(
         (m) =>
           m.id === id &&
@@ -713,6 +725,7 @@ export function workshop(db, ready = () => true, options = {}) {
           !["activity", "display", "asset", "publication"].includes(m.entry),
       );
       if (!m) return { error: "该附加功能未启用" };
+      await prepare(m.requires);
       if (m.entry === "extension")
         return engine.invoke(ctx.owner, id, query, "character", {
           ...world,

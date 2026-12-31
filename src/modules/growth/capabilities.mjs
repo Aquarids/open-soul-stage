@@ -1,3 +1,4 @@
+import { builtins } from "../runtimes/requirements.mjs";
 import { initializationSpec, validateSetup } from "../initialization/plan.mjs";
 import {
   productionSpec,
@@ -298,6 +299,7 @@ export function capabilityList(versions) {
     name,
     description,
     worlds: coreWorlds(kind),
+    requires: builtins[kind] ?? {},
     active: versions
       .filter((v) => v.kind === kind && v.status === "active")
       .map((v) => v.title),

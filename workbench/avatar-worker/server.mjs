@@ -26,6 +26,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, rm, readFile, writeFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { useTools } from "../../src/modules/runtimes/service.mjs";
 import { zipSync } from "fflate";
 import { fullBody } from "./fullbody.mjs";
 const run = promisify(execFile);
@@ -40,7 +41,8 @@ async function build({
   rearSheet,
   identity,
 }) {
-  const dir = await mkdtemp("/engine/tmp/job-");
+  const { java, psd2live } = await useTools("rig");
+  const dir = await mkdtemp(resolve(process.env.TMPDIR || "tmp", "job-"));
   try {
     if (route !== "fullbody") throw Error("fullbody required");
     const { file, texture, rig, overlay } = await fullBody(
@@ -56,14 +58,14 @@ async function build({
     );
     await writeFile(dir + "/character.psd", file);
     await run(
-      "java",
+      java,
       [
         "-Djava.awt.headless=true",
         "-Duser.home=" + dir,
         "-Djava.io.tmpdir=" + dir,
         "-Xmx1600m",
         "-jar",
-        resolve("headless.jar"),
+        psd2live,
         "--input",
         "character.psd",
         "--output",
@@ -72,12 +74,14 @@ async function build({
         "2048",
         "--no-cmo3",
       ],
-      { cwd: dir, timeout: 120000, killSignal: "SIGKILL" },
+      { cwd: dir, windowsHide: true, timeout: 120000, killSignal: "SIGKILL" },
     );
     const files = Object.create(null);
     for (const path of await readdir(dir + "/model", { recursive: true })) {
       if (/\.(png|moc3|json)$/.test(path) && !path.endsWith("psd2live.json"))
-        files[path] = await readFile(dir + "/model/" + path);
+        files[path.replaceAll("\\", "/")] = await readFile(
+          dir + "/model/" + path,
+        );
     }
     if (!files["character.moc3"]) throw Error("missing moc");
     const manifest = JSON.parse(files["character.model3.json"].toString());
@@ -104,7 +108,16 @@ async function build({
     await rm(dir, { recursive: true, force: true });
   }
 }
-createServer(async (req, res) => {
+const secret = process.env.SOULSTAGE_WORKER_KEY;
+if (secret) process.once("disconnect", () => process.exit(0));
+const server = createServer(async (req, res) => {
+  if (secret) {
+    if (!req.url.startsWith("/" + secret + "/")) {
+      res.writeHead(403);
+      return res.end();
+    }
+    req.url = req.url.slice(secret.length + 1);
+  }
   if (req.method === "GET" && req.url === "/health") return res.end("ok");
   if (
     req.method !== "POST" ||
@@ -246,4 +259,7 @@ createServer(async (req, res) => {
   } finally {
     active = false;
   }
-}).listen(8041, "0.0.0.0");
+});
+server.listen(secret ? 0 : 8041, secret ? "127.0.0.1" : "0.0.0.0", () =>
+  process.send?.({ port: server.address().port }),
+);

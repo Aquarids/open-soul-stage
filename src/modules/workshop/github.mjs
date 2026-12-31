@@ -123,7 +123,14 @@ export function githubCatalog(db, fetcher = fetch) {
       if (body?.format !== "SoulStage/catalog/1" || !Array.isArray(body.items))
         throw Error("目录格式不正确，请检查仓库根目录的 catalog.json。");
       const seen = new Set();
-      const items = body.items.map((row) => {
+      const official =
+        source.repo.toLowerCase() === "aquarids/soul-stage-market" &&
+        source.branch === "main";
+      const rows =
+        official && Array.isArray(body.runtimes)
+          ? [...body.items, ...body.runtimes]
+          : body.items;
+      const items = rows.map((row) => {
         const {
           id,
           name,
@@ -154,7 +161,13 @@ export function githubCatalog(db, fetcher = fetch) {
             "accessory",
             "collection",
             "capability",
+            "runtime",
           ].includes(type) ||
+          (type === "runtime" &&
+            (!official ||
+              !id.startsWith("soulstage.runtime.") ||
+              typeof path !== "string" ||
+              !path.endsWith(".runtime.json"))) ||
           (type === "capability" &&
             (typeof row.kind !== "string" ||
               typeof path !== "string" ||

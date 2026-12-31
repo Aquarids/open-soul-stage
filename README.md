@@ -6,13 +6,32 @@
 
 ## 启动
 
-启动 Docker 后，在项目根目录执行以下命令。部署成功后会清理本项目的旧构建缓存，保留最新构建和数据卷。
+### 桌面版
+
+在 [官方 Releases](https://github.com/Aquarids/open-soul-stage/releases) 的 **Assets** 中下载。Windows x64 选择 `Setup` 安装版或 `Portable` 免安装版。Mac 的 Apple 芯片选 `arm64`，Intel 芯片选 `x64`。打开 DMG 后，将 SoulStage 拖入「应用程序」。
+
+**首次打开**　Windows 版未签名，Mac 版仅有本地签名，未经 Apple 公证。只在确认文件来自官方发布页且未被篡改时继续。可将下载文件的 SHA-256 与同一版本的 `SHA256SUMS.txt` 对照。
+
+- **Windows** 若 SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息」，再选「仍要运行」。如果没有该选项，请勿关闭安全防护，可改用 Docker 版。[微软说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
+- **macOS** 若提示无法验证开发者，先尝试从「应用程序」打开一次，然后进入「系统设置 → 隐私与安全性」，在「安全性」下点击「仍要打开」并确认。[Apple 说明](https://support.apple.com/zh-cn/102445)
+
+若系统明确报告恶意软件、文件损坏或校验值不一致，请停止运行并重新核实来源。
+
+关闭窗口后，SoulStage 会继续在后台运行。要完全停止，请在托盘菜单选择「退出 SoulStage」。
+
+首次使用某项功能时会联网下载所需工具。可在「设置 → 创意工坊 → 运行环境」查看状态、提前安装或重试。桌面存档独立于 Docker，可从托盘打开数据目录。
+
+### Docker
+
+在项目根目录执行以下命令。部署后清理本项目的旧构建缓存，保留数据卷。
 
 ```sh
 sh deploy.sh
 ```
 
-1. 打开[工作台](http://127.0.0.1:3322/)，配置「天理 → 管理模型」和「灵魂 → 对话模型」，测试通过后保存。配音、生图等模型按需开启。
+## 首次使用
+
+1. 打开桌面版或 [Docker 工作台](http://127.0.0.1:3322/)，配置「天理 → 管理模型」和「灵魂 → 对话模型」，测试通过后保存。配音、生图等模型按需开启。
 2. 在[通讯录](http://127.0.0.1:3322/characters)点击「认识新伙伴」自己填写设定，或选择「从市场导入」，搜索角色后点「导入到通讯录」。
 3. 在[世界设置](http://127.0.0.1:3322/world?panel=settings)的「故事演绎」中，可选择自主叙事，或从市场安装故事和配套世界。选好故事后点击「应用叙事设置」，再开启自主活动。关闭页面后仍会调用模型。
 
@@ -30,8 +49,14 @@ sh deploy.sh
 
 ## 升级
 
-先停止服务并备份 `profiles` 和 `checkpoints` 两个数据卷。更新工作台后运行 `sh deploy.sh`，再在设置里更新官方包。新增基础能力默认使用内置实现。切换基础补丁不会回退数据库。
+桌面版请先从托盘退出，再安装新版。请保留数据目录。
+
+Docker 先停止服务并备份 `profiles` 和 `checkpoints` 两个数据卷。更新工作台后运行 `sh deploy.sh`，再在设置里更新官方包。新增基础能力默认使用内置实现。切换基础补丁不会回退数据库。
 
 停止服务用 `docker compose down`。请保留数据卷。
+
+## 自行打包
+
+使用 Node.js 24，在 `desktop` 目录运行 `npm ci`。Windows 运行 `npm run dist:win`。Mac 运行 `npm run dist:mac`，可追加 `-- x64` 或 `-- arm64`。成品在 `artifacts/desktop/`。也可在 GitHub Actions 运行 Desktop。
 
 [MIT License](LICENSE)

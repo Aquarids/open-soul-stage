@@ -1,7 +1,7 @@
 import { serveAudio } from "./audio.mjs";
 import { createServer } from "node:http";
 import { readFileSync, readdirSync } from "node:fs";
-import { extname } from "node:path";
+import { extname, join } from "node:path";
 import { workbenchApi } from "./api.mjs";
 const api = workbenchApi("data/soulstage.sqlite", process.env);
 await api.initialize();
@@ -14,13 +14,22 @@ const types = {
   ".webp": "image/webp",
   ".mp3": "audio/mpeg",
 };
+const dist = process.env.SOULSTAGE_DIST || "dist";
+const secret = process.env.SOULSTAGE_DESKTOP_KEY;
 const files = new Map(
-  readdirSync("dist", { recursive: true })
+  readdirSync(dist, { recursive: true })
     .filter((f) => types[extname(f)])
-    .map((f) => ["/" + f, readFileSync("dist/" + f)]),
+    .map((f) => ["/" + f.replaceAll("\\", "/"), readFileSync(join(dist, f))]),
 );
-createServer((req, res) => {
-  if (!/^(127\.0\.0\.1|localhost):3322$/.test(req.headers.host)) {
+if (secret) process.once("disconnect", () => process.exit(0));
+const server = createServer((req, res) => {
+  const host = req.headers.host;
+  if (
+    secret
+      ? host !== "127.0.0.1:" + server.address().port ||
+        req.headers["x-soulstage-key"] !== secret
+      : !/^(127\.0\.0\.1|localhost):3322$/.test(host)
+  ) {
     res.writeHead(403);
     return res.end();
   }
@@ -46,4 +55,7 @@ createServer((req, res) => {
     "Cache-Control": asset ? "public,max-age=31536000,immutable" : "no-store",
   });
   res.end(bytes);
-}).listen(3322, "0.0.0.0");
+});
+server.listen(secret ? 0 : 3322, secret ? "127.0.0.1" : "0.0.0.0", () =>
+  process.send?.({ port: server.address().port }),
+);

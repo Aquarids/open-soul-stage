@@ -1,3 +1,4 @@
+import { useTools } from "../../src/modules/runtimes/service.mjs";
 import { execFile } from "node:child_process";
 import { serveAudio } from "./audio.mjs";
 import {
@@ -5,7 +6,7 @@ import {
   normalize,
   limit,
 } from "../../src/skills/music/library.mjs";
-function transcode(bytes) {
+async function transcode(bytes) {
   const tag = bytes.toString("ascii", 0, 4);
   const format =
     tag === "OggS"
@@ -21,9 +22,10 @@ function transcode(bytes) {
               ? "mp3"
               : null;
   if (!format) throw Error("invalid audio");
+  const { ffmpeg } = await useTools("music");
   return new Promise((resolve, reject) => {
     const proc = execFile(
-      "ffmpeg",
+      ffmpeg,
       [
         "-nostdin",
         "-v",
@@ -53,7 +55,12 @@ function transcode(bytes) {
         "mp3",
         "pipe:1",
       ],
-      { encoding: "buffer", maxBuffer: 48 * 1024 * 1024, timeout: 65000 },
+      {
+        windowsHide: true,
+        encoding: "buffer",
+        maxBuffer: 48 * 1024 * 1024,
+        timeout: 65000,
+      },
       (error, out) =>
         error || out.length < 512
           ? reject(Error("invalid audio"))

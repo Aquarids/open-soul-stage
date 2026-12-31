@@ -4,6 +4,7 @@ import {
   checkPlatform,
   validVersion,
 } from "../../version.mjs";
+import { runtimeList } from "../runtimes/requirements.mjs";
 import { supported } from "../world/dimensions.mjs";
 import { capabilityList, isPolicy, policies } from "./capabilities.mjs";
 import { gzipSync, gunzipSync } from "node:zlib";
@@ -39,36 +40,41 @@ export function readManifest(value) {
   const counts = new Map(),
     seen = new Set();
   const supportedKinds = new Set(capabilityList([]).map((c) => c.kind));
-  const programs = extensions.map(({ kind, title, steps, worlds }) => {
-    if (!supportedKinds.has(kind))
-      throw Error("该版本包含当前工作台不支持的基础能力，请升级工作台。");
-    if (isPolicy(kind) && title !== policies[kind][1])
-      throw Error("策略名称无效");
-    const key = kind + "\n" + title;
-    const count = (counts.get(kind) ?? 0) + 1;
-    if (
-      typeof title !== "string" ||
-      !title.trim() ||
-      title.length > 100 ||
-      seen.has(key) ||
-      count > 24 ||
-      !Array.isArray(steps)
-    )
-      throw Error("扩展名称或数量无效。");
-    seen.add(key);
-    counts.set(kind, count);
-    const program = validate(
-      kind,
-      [],
-      steps.map((step, index) => ({ op: "insert", index, step })),
-    );
-    return {
-      kind,
-      title,
-      steps: program,
-      ...(worlds ? { worlds: supported({ worlds }) } : {}),
-    };
-  });
+  if (value.requires) runtimeList(value.requires, true);
+  const programs = extensions.map(
+    ({ kind, title, steps, worlds, requires = value.requires ?? {} }) => {
+      runtimeList(requires, true);
+      if (!supportedKinds.has(kind))
+        throw Error("该版本包含当前工作台不支持的基础能力，请升级工作台。");
+      if (isPolicy(kind) && title !== policies[kind][1])
+        throw Error("策略名称无效");
+      const key = kind + "\n" + title;
+      const count = (counts.get(kind) ?? 0) + 1;
+      if (
+        typeof title !== "string" ||
+        !title.trim() ||
+        title.length > 100 ||
+        seen.has(key) ||
+        count > 24 ||
+        !Array.isArray(steps)
+      )
+        throw Error("扩展名称或数量无效。");
+      seen.add(key);
+      counts.set(kind, count);
+      const program = validate(
+        kind,
+        [],
+        steps.map((step, index) => ({ op: "insert", index, step })),
+      );
+      return {
+        kind,
+        title,
+        steps: program,
+        requires,
+        ...(worlds ? { worlds: supported({ worlds }) } : {}),
+      };
+    },
+  );
   return {
     format,
     version,
@@ -85,10 +91,11 @@ export function checkpointArchive(db) {
     .get();
   const extensions = db
     .prepare(
-      "SELECT kind,title,steps,(SELECT worlds FROM core_worlds WHERE revision=evolution_versions.id) worlds FROM evolution_versions WHERE status='active' AND kind NOT IN ('skill','workflow') ORDER BY id",
+      "SELECT kind,title,steps,(SELECT deps FROM core_runtimes WHERE revision=evolution_versions.id) deps,(SELECT worlds FROM core_worlds WHERE revision=evolution_versions.id) worlds FROM evolution_versions WHERE status='active' AND kind NOT IN ('skill','workflow') ORDER BY id",
     )
     .all()
-    .map(({ worlds, ...r }) => ({
+    .map(({ worlds, deps, ...r }) => ({
+      ...(deps ? { requires: JSON.parse(deps) } : {}),
       ...r,
       steps: JSON.parse(r.steps),
       ...(worlds ? { worlds: JSON.parse(worlds) } : {}),

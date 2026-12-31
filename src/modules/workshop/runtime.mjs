@@ -1,3 +1,4 @@
+import { warm } from "../runtimes/service.mjs";
 import { executeExtension } from "./extension.mjs";
 const allowed = (m, loop) => m.scope === loop || m.scope === "shared";
 export function runtime(db, available, settings, options) {
@@ -139,6 +140,7 @@ export function runtime(db, available, settings, options) {
         (event === "invoke" && m.id !== extra.id)
       )
         continue;
+      warm(m.requires);
       const key = owner + ":" + m.id + ":" + m.version;
       if (faults.get(key) > now()) continue;
       try {

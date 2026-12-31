@@ -1,13 +1,15 @@
 import { publishArcs, produceArc, referenceViews } from "./turn-sequence.mjs";
+import { useTools } from "../runtimes/service.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { checkedImage } from "../../adapters/models/images.mjs";
 
 const picture = (url) => ({ type: "image_url", image_url: { url } });
-export function necklineProof(ref) {
+export async function necklineProof(ref) {
+  const { ffmpeg } = await useTools("production");
   return new Promise((resolve, reject) => {
     const child = spawn(
-      "ffmpeg",
+      ffmpeg,
       [
         "-v",
         "error",
@@ -27,7 +29,7 @@ export function necklineProof(ref) {
         "image2pipe",
         "pipe:1",
       ],
-      { timeout: 18000, stdio: ["pipe", "pipe", "ignore"] },
+      { windowsHide: true, timeout: 18000, stdio: ["pipe", "pipe", "ignore"] },
     );
     const chunks = [];
     child.stdout.on("data", (c) => chunks.push(c));

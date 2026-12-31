@@ -20,6 +20,7 @@ const issues = ref<Result[]>([]);
 const error = ref("");
 const label = computed(() => types[props.type]);
 const hints = {
+  runtime: "按需安装运行环境。",
   skill: "补齐技能和所需互动素材，保留配置与启停状态。",
   capability: "安装缺少的官方补丁，更新旧版本，保留本地修改。",
   world: "包含配套场景，保留当前存档。",

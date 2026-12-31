@@ -1,3 +1,8 @@
+import { isRuntime } from "../../src/modules/runtimes/requirements.mjs";
+import {
+  preparePackage,
+  runtimeStatus,
+} from "../../src/modules/runtimes/service.mjs";
 import { supported } from "../../src/modules/world/dimensions.mjs";
 import { installResource, syncOfficial } from "./official.mjs";
 import { platformList } from "../../src/modules/workshop/discovery.mjs";
@@ -88,6 +93,7 @@ export function workshopApi(growth, db, fetcher, resources) {
       ![
         "/api/workshop",
         "/api/workshop/official",
+        "/api/workshop/runtime",
         "/api/workshop/export",
         "/api/workshop/catalog",
         "/api/workshop/capability",
@@ -118,6 +124,7 @@ export function workshopApi(growth, db, fetcher, resources) {
     if (req.method === "GET" && url.pathname === "/api/workshop") {
       const resources = library?.info();
       return send(200, {
+        runtimes: runtimeStatus(),
         installed: growth.workshop.info().installed.map(describe),
         patches: growth.market.list(),
         trials: author.history(),
@@ -178,6 +185,10 @@ export function workshopApi(growth, db, fetcher, resources) {
           return send(413, { error: "功能包超过 64 KB。" });
       }
       const action = JSON.parse(body);
+      if (url.pathname === "/api/workshop/runtime") {
+        await preparePackage(action.id, action.version);
+        return send(200, { runtimes: runtimeStatus() });
+      }
       if (url.pathname === "/api/workshop/official") {
         const kind = action.type;
         if (!syncing.has(kind))
@@ -279,6 +290,7 @@ export function workshopApi(growth, db, fetcher, resources) {
         const source = catalog.read();
         const installed = growth.workshop.info().installed;
         for (const [id, min] of Object.entries(activity.requires)) {
+          if (isRuntime(id)) continue;
           const known = installed.find((m) => m.id === id);
           if (known && compareVersions(known.version, min) >= 0) continue;
           const supplied = action.assets?.find((a) => a.id === id);

@@ -3,22 +3,25 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolvePage } from "./sources.mjs";
+import { childEnv, useTools } from "../../modules/runtimes/service.mjs";
 const script = fileURLToPath(new URL("./clip.py", import.meta.url));
-async function processBytes(command, args, input, signal, timeout) {
+async function processBytes(tools, args, input, signal, timeout) {
   const root = process.env.SOULSTAGE_VIDEO_TMP || "tmp";
   await mkdir(root, { recursive: true });
   const cwd = await mkdtemp(join(root, "view-"));
   try {
     return await new Promise((resolve, reject) => {
       const child = execFile(
-        command,
+        tools.python,
         args,
         {
           cwd,
+          windowsHide: true,
           env: {
-            PATH: process.env.PATH,
-            LANG: "C.UTF-8",
-            HOME: "/nonexistent",
+            ...childEnv(),
+            SOULSTAGE_FFMPEG: tools.ffmpeg,
+            SOULSTAGE_FFPROBE: tools.ffprobe,
+            SOULSTAGE_YTDLP: tools.ytdlp,
           },
           signal,
           timeout,
@@ -45,8 +48,10 @@ export async function prepareVideo(
   const input = url
     ? undefined
     : Buffer.from(attachment.data.split(",")[1], "base64");
+  const tools = await useTools("video");
+  if (url) Object.assign(tools, await useTools("remoteVideo"));
   const output = await processBytes(
-    "python3",
+    tools,
     ["-I", script, url, String(start), preview ? "preview" : ""],
     input,
     signal,
@@ -107,6 +112,7 @@ export function videoReader({ watch, sight }, { prepare = prepareVideo } = {}) {
       };
     } catch (e) {
       signal.throwIfAborted();
+      if (e.code === "RUNTIME_UNAVAILABLE") return { error: e.message };
       return {
         error:
           e.code === 3

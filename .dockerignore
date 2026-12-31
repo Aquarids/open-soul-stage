@@ -7,6 +7,7 @@
 **/*.pyc
 .git
 tmp
+desktop
 artifacts
 docs
 paper

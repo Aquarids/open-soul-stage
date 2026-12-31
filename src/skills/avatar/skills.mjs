@@ -16,6 +16,7 @@ import {
   checkPoses,
 } from "../../modules/avatar/inspection.mjs";
 import { locateCharacter } from "../../modules/avatar/locate.mjs";
+import { useTools } from "../../modules/runtimes/service.mjs";
 import { unpack } from "./model-package.mjs";
 import { inspect, checkedImage } from "../../adapters/models/images.mjs";
 import { characterDetails } from "../../core/character/profile.mjs";
@@ -26,7 +27,7 @@ function requireModel(service, label) {
 }
 export function avatarSkills(models, worker) {
   function makeView(report = () => {}) {
-    if (!worker) throw Error("请在 Docker 中启动建模服务。");
+    if (!worker) throw Error("角色制作服务尚未启动。");
     const view = async (source, box, guides = true) => {
       if (box) report("face");
       const response = await fetch(worker + "/view", {
@@ -242,7 +243,8 @@ export function avatarSkills(models, worker) {
     },
     async rig(image, spec, sheet) {
       const { mouthSheet, faceSheet, rearSheet, identity, ...geometry } = spec;
-      if (!worker) throw Error("请在 Docker 中启动建模服务。");
+      if (!worker) throw Error("角色制作服务尚未启动。");
+      await useTools("rig");
       const response = await fetch(worker + "/build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-function run(bytes, pack) {
+import { useTools, childEnv } from "../../modules/runtimes/service.mjs";
+async function run(bytes, pack) {
+  const { python } = await useTools("model");
   return new Promise((resolve, reject) => {
     const proc = execFile(
-      "python3",
+      python,
       [
         "-I",
         fileURLToPath(new URL("./package.py", import.meta.url)),
@@ -13,7 +15,8 @@ function run(bytes, pack) {
         timeout: 18000,
         encoding: "buffer",
         maxBuffer: 150 * 1024 * 1024,
-        env: { PATH: process.env.PATH },
+        env: childEnv(),
+        windowsHide: true,
       },
       (err, out) => {
         if (err)

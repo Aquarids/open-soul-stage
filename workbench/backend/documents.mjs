@@ -55,7 +55,8 @@ export function documentApi(getClient) {
       } catch {
         return fail(502, "管理模型未能生成摘要。请检查配置后重试。");
       }
-    } catch {
+    } catch (e) {
+      if (e.code === "RUNTIME_UNAVAILABLE") return fail(503, e.message);
       return fail(422, "无法读取文件，请检查文件格式、内容或加密状态。");
     } finally {
       active--;

@@ -1,12 +1,12 @@
 import io
 import os
-import resource
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
 kind = sys.argv[1]
 if sys.platform == "linux":
+    import resource
     resource.setrlimit(resource.RLIMIT_AS, (384 << 20, 384 << 20))
     resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
 if kind == "pdf":
