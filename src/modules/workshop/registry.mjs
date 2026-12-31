@@ -193,6 +193,58 @@ export function readAddon(input) {
         theme,
       });
     }
+    if (entry === "camera") {
+      const { shots, lead, pairRange } = input;
+      const frame = (v) =>
+        Array.isArray(v) &&
+        v.length === 4 &&
+        v.every(Number.isFinite) &&
+        v[0] >= 3 &&
+        v[0] <= 16 &&
+        Math.abs(v[1]) <= 0.55 &&
+        v[2] >= 0.08 &&
+        v[2] <= 0.56 &&
+        Math.abs(v[3]) <= 0.4;
+      check(
+        input.scope === "world" &&
+          spec.worlds?.length === 1 &&
+          spec.worlds[0] === "3d" &&
+          !input.body &&
+          !steps &&
+          !input.menu &&
+          !Object.keys(requires).length,
+        "运镜只支持三维世界的镜头参数。",
+      );
+      check(
+        Number.isFinite(lead) &&
+          lead >= 0 &&
+          lead <= 1 &&
+          Number.isFinite(pairRange) &&
+          pairRange >= 1 &&
+          pairRange <= 5,
+        "请检查运镜前置距离与双人取景范围。",
+      );
+      const tracks = {};
+      for (const name of ["idle", "walk", "speech", "pair", "action", "rest"]) {
+        const { from, to, seconds } = shots?.[name] ?? {};
+        check(
+          frame(from) &&
+            frame(to) &&
+            Number.isFinite(seconds) &&
+            seconds >= 3 &&
+            seconds <= 90,
+          "请检查运镜轨迹 " + name,
+        );
+        tracks[name] = { from, to, seconds };
+      }
+      return canonical({
+        ...spec,
+        scope: "world",
+        shots: tracks,
+        lead,
+        pairRange,
+      });
+    }
     if (entry === "publication") {
       const { scope, sections, accent, highlights } = input;
       const sources =
@@ -604,20 +656,20 @@ export function workshop(db, ready = () => true, options = {}) {
     options.storage.exec(
       "CREATE TRIGGER IF NOT EXISTS clear_activity AFTER DELETE ON profiles BEGIN DELETE FROM activity_sessions WHERE owner=OLD.id; END; CREATE TRIGGER IF NOT EXISTS clear_activity_scores AFTER DELETE ON profiles BEGIN DELETE FROM activity_scores WHERE owner=OLD.id; END",
     );
+  const presentation = new Set([
+    "activity",
+    "display",
+    "asset",
+    "publication",
+    "live_adapter",
+    "camera",
+  ]);
   function discoverable(loop, owner) {
     return available(owner)
       .filter((m) =>
         m.entry === "extension"
           ? m.events.includes("invoke") && [loop, "shared"].includes(m.scope)
-          : loop === "character" &&
-            !m.builtin &&
-            ![
-              "activity",
-              "display",
-              "asset",
-              "publication",
-              "live_adapter",
-            ].includes(m.entry),
+          : loop === "character" && !m.builtin && !presentation.has(m.entry),
       )
       .map((m) => ({
         id: m.id,
@@ -677,6 +729,10 @@ export function workshop(db, ready = () => true, options = {}) {
 
     change,
     enabled: (entry) => available().some((a) => a.entry === entry),
+    camera() {
+      const m = available().find((v) => v.entry === "camera");
+      if (m) return { shots: m.shots, lead: m.lead, pairRange: m.pairRange };
+    },
     info() {
       return {
         installed: activeList(),
@@ -719,13 +775,7 @@ export function workshop(db, ready = () => true, options = {}) {
         .filter(
           (m) =>
             !m.builtin &&
-            ![
-              "activity",
-              "display",
-              "asset",
-              "publication",
-              "live_adapter",
-            ].includes(m.entry) &&
+            !presentation.has(m.entry) &&
             (m.entry !== "extension" ||
               (m.events.includes("invoke") && m.scope !== "world")),
         )
@@ -733,10 +783,7 @@ export function workshop(db, ready = () => true, options = {}) {
     },
     async invoke(id, world, number, ctx, query) {
       const m = available(ctx.owner).find(
-        (m) =>
-          m.id === id &&
-          !m.builtin &&
-          !["activity", "display", "asset", "publication"].includes(m.entry),
+        (m) => m.id === id && !m.builtin && !presentation.has(m.entry),
       );
       if (!m) return { error: "该附加功能未启用" };
       await prepare(m.requires);

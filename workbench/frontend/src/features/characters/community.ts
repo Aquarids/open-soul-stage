@@ -74,6 +74,7 @@ export type Member = {
   stations: string[];
 };
 export type Town = import("./environment").Environment & {
+  cameraProgram?: import("./cameraDirector").CameraProgram;
   crowd?: import("./crowd").Crowd;
   narrative: {
     mode: "free" | "story" | "auto";

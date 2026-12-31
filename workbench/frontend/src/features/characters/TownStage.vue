@@ -2,6 +2,7 @@
 import { ref, onMounted, onBeforeUnmount, computed } from "vue";
 import Residents from "./Residents.vue";
 import { sceneStage, followView } from "./sceneStage";
+import { cameraDirector } from "./cameraDirector";
 
 import * as T from "three";
 import { flatFocus, type Model } from "./assembly";
@@ -12,6 +13,7 @@ const props = defineProps<{
   room: string;
   code: string;
   focus: string;
+  cinematic?: boolean;
   district: string;
   speaker: string;
   lip: number;
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   enter: [room: string];
   follow: [id: string];
   free: [];
+  manual: [];
   district: [room: string];
   status: [msg: string];
   mix: [ctx: CanvasRenderingContext2D];
@@ -35,6 +38,11 @@ const visible = computed(() =>
   ),
 );
 const actors = ref<InstanceType<typeof Residents>>();
+const lastSpeech = computed(() =>
+  [...props.town.events]
+    .reverse()
+    .find((e) => e.kind === "speech" && e.actor === props.focus),
+);
 let overview = () => {},
   locate: (id: string) => void = () => {};
 let photo: ReturnType<typeof sceneStage>["photo"] | undefined;
@@ -88,6 +96,8 @@ onMounted(async () => {
       frame = 0,
       prev = 0;
     const canvas = gl.domElement;
+    const director = cameraDirector();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const keys = new Set<string>();
     const key = (e: KeyboardEvent) => {
       if (e.type === "keyup") keys.delete(e.code);
@@ -145,6 +155,7 @@ onMounted(async () => {
       if (!drag) return;
       const dx = e.clientX - drag[2],
         dy = e.clientY - drag[3];
+      if (props.cinematic && Math.hypot(dx, dy) > 5) emit("manual");
       if (drag[6] === 2 || props.focus || !outside.value || e.shiftKey) {
         theta = drag[0] - dx * 0.006;
         pitch = T.MathUtils.clamp(drag[1] + dy * 0.005, 0.08, 1.48);
@@ -200,6 +211,7 @@ onMounted(async () => {
     canvas.onlostpointercapture = () => (drag = null);
     canvas.onwheel = (e) => {
       e.preventDefault();
+      if (props.cinematic) emit("manual");
       distance = T.MathUtils.clamp(
         distance * Math.exp(e.deltaY * 0.001),
         3,
@@ -221,7 +233,8 @@ onMounted(async () => {
         }
         framed = true;
       }
-      if (focus && prevFocus !== props.focus) {
+      const program = props.cinematic && focus && t.cameraProgram;
+      if (focus && prevFocus !== props.focus && !program) {
         reset();
         first = true;
       }
@@ -244,8 +257,46 @@ onMounted(async () => {
       }
       draw(now, dt, ms);
       const actor = focus && cast.get(focus.id);
-      if (stage.bed && focus?.asleep) {
-        anchor.copy(stage.bed.center);
+      const bed = focus?.asleep ? stage.bed?.center : undefined;
+      if (!program) director.reset();
+      if (program && actor && focus) {
+        const lens = {
+          distance: bed ? distance * 0.57 : distance,
+          theta,
+          pitch,
+        };
+        const recent = lastSpeech.value;
+        director.update(
+          program,
+          {
+            id: focus.id,
+            position: actor.body.position,
+            yaw: actor.frame?.yaw ?? 0,
+            seated: actor.frame?.sit ?? 0,
+            moving: !!actor.frame?.moving,
+            flat: !!actor.flat,
+            bed,
+            speaking:
+              props.speaker === focus.id ||
+              (!!recent && ms - recent.at < 4400 * (t.time.rate ?? 1)),
+            active:
+              !!focus.life?.activity?.started ||
+              !!actor.frame?.reach ||
+              !!actor.frame?.drink,
+          },
+          cast,
+          anchor,
+          lens,
+          dt,
+          camera.aspect,
+          reduced,
+          first,
+        );
+        ({ distance, theta, pitch } = lens);
+        if (bed) distance /= 0.57;
+        first = false;
+      } else if (bed) {
+        anchor.copy(bed);
         first = false;
       } else if (actor) {
         const aim = actor.body.position
@@ -258,8 +309,7 @@ onMounted(async () => {
         (district) => t.roomValues[district ?? props.room],
         (id) => cast.get(id),
       );
-      if (stage.bed && focus?.asleep)
-        orbit(anchor, distance * 0.57, theta, Math.max(0.37, pitch));
+      if (bed) orbit(anchor, distance * 0.57, theta, Math.max(0.37, pitch));
       else orbit(anchor, distance, theta, pitch);
       atmosphere(
         t,

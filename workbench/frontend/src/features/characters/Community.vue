@@ -42,6 +42,7 @@ import ActionHistory from "./ActionHistory.vue";
 import { activityText } from "./dailyMotion";
 import LifeStatus from "./LifeStatus.vue";
 import { chatLocation, type Town } from "./community";
+import { chooseSubject } from "./cameraDirector";
 import { deviceZone } from "./environment";
 import StorySettings from "./StorySettings.vue";
 import WorldEnvironment from "./WorldEnvironment.vue";
@@ -66,6 +67,9 @@ const town = shallowRef<Town>(),
   pending = ref(false),
   text = ref(""),
   panel = ref("");
+const cinematic = ref(false),
+  autoPick = ref(false);
+let heldUntil = 0;
 const mode = ref<"自由视角" | "跟随居民">("自由视角"),
   inside = ref(""),
   district = ref(""),
@@ -341,7 +345,19 @@ const replyStatus = computed(() => {
   if (waiting.length) return waiting.map((m) => m.name).join("、") + " 正在听…";
   return "";
 });
+function directCamera(id: string) {
+  const t = town.value;
+  if (!t?.cameraProgram || !t.members.length) return;
+  const auto = id === "auto";
+  const target = auto ? chooseSubject(t, selected.value, speaker.value) : id;
+  if (!target) return;
+  follow(target);
+  cinematic.value = true;
+  autoPick.value = auto;
+  heldUntil = performance.now() + 4500;
+}
 function follow(id: string) {
+  cinematic.value = false;
   broadcast.value = false;
   selected.value = id;
   mode.value = "跟随居民";
@@ -349,6 +365,7 @@ function follow(id: string) {
   panel.value = "";
 }
 function free(room = "") {
+  cinematic.value = false;
   broadcast.value = !room;
   mode.value = "自由视角";
   inside.value = room;
@@ -376,6 +393,7 @@ watch(town, (t, prev) => {
     newWorld.value = t.universe.packs.find((p) => p.version)?.id ?? "";
   if (prev && prev.universe.current.saveId !== t.universe.current.saveId) {
     cancelVoice();
+    cinematic.value = false;
     latest = t.events.at(-1)?.n ?? 0;
     selected.value = "";
     inside.value = "";
@@ -390,6 +408,21 @@ watch(town, (t, prev) => {
     minimized.value = false;
     notice.value = "已进入「" + t.universe.current.saveName + "」";
     return;
+  }
+  if (!t.cameraProgram || !t.members.length) cinematic.value = false;
+  if (
+    cinematic.value &&
+    autoPick.value &&
+    performance.now() >= heldUntil &&
+    !panel.value &&
+    !text.value &&
+    (!t.table || ["ended", "over"].includes(t.table.phase))
+  ) {
+    const target = chooseSubject(t, selected.value, speaker.value);
+    if (target && target !== selected.value) {
+      selected.value = target;
+      heldUntil = performance.now() + 4500;
+    }
   }
   if (inside.value && !interior.value) inside.value = "";
   for (const e of t.events) {
@@ -573,6 +606,8 @@ onBeforeUnmount(() => {
       :code="interior?.code ?? '@town'"
       :focus="mode === '跟随居民' ? (me?.id ?? '') : ''"
       :speaker="speaker"
+      :cinematic="cinematic"
+      @manual="cinematic = false"
       :lip="voice.lips.value"
       @enter="free"
       @follow="follow"
@@ -596,7 +631,13 @@ onBeforeUnmount(() => {
         <Store :size="16" />从市场导入世界
       </button>
       <button @click="toggle('镜头')">
-        <Focus :size="16" />{{ mode === "跟随居民" ? me?.name : mode }}
+        <Focus :size="16" />{{
+          cinematic
+            ? "运镜 · " + me?.name
+            : mode === "跟随居民"
+              ? me?.name
+              : mode
+        }}
         <span v-if="mode === '跟随居民' && me?.life?.activity" class="doing"
           >· {{ me.life.activity.name }}　{{
             activityText(me.life.activity)
@@ -958,7 +999,7 @@ onBeforeUnmount(() => {
           >
           <label
             >跟随居民<select
-              :value="mode === '跟随居民' ? me?.id : ''"
+              :value="mode === '跟随居民' && !cinematic ? me?.id : ''"
               @change="follow(($event.target as HTMLSelectElement).value)"
             >
               <option value="" disabled>选择居民</option>
@@ -967,6 +1008,26 @@ onBeforeUnmount(() => {
               </option>
             </select></label
           >
+          <template v-if="town.cameraProgram">
+            <label
+              >运镜跟随<select
+                :disabled="!town.members.length"
+                :value="cinematic ? (autoPick ? 'auto' : me?.id) : ''"
+                @change="
+                  directCamera(($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option value="" disabled>选择跟随对象</option>
+                <option value="auto">自动选角</option>
+                <option v-for="a in town.members" :key="a.id" :value="a.id">
+                  {{ a.name }}
+                </option>
+              </select></label
+            >
+            <small
+              >自动选角优先跟随发言或行动中的居民。拖动旋转或滚轮缩放可接管镜头。</small
+            >
+          </template>
         </template>
         <template v-else-if="panel === '世界日志'">
           <div class="item" v-for="e in [...town.events].reverse()" :key="e.n">

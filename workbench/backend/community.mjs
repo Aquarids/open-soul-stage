@@ -336,6 +336,7 @@ export function communityApi({
       } else return send({}, 403);
       send({
         ...town.snapshot(),
+        cameraProgram: workshop.camera(),
         contacts: profiles().map((p) => contact(p.id, p.name)),
         ready: ready(),
       });

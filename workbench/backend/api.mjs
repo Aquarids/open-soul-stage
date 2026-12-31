@@ -424,6 +424,7 @@ export function workbenchApi(file, env) {
       calibration,
       beds,
       continuous,
+      growth.workshop,
     ),
     models.image.api,
     models.vision.api,

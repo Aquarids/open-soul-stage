@@ -8,6 +8,7 @@ export function worldApi(
   calibration,
   beds,
   continuous,
+  workshop,
 ) {
   return async (req, res, next) => {
     const url = new URL(req.url, "http://local");
@@ -66,6 +67,7 @@ export function worldApi(
         if (data.continuous && req.headers?.["x-stage-visible"] === "1")
           continuous.checkIn(owner);
         data.extensions = world.extensions?.(owner, data);
+        data.cameraProgram = workshop?.camera();
         return data;
       }
       data.extensions = world.extensions?.(owner, {

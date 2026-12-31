@@ -46,6 +46,7 @@ const live = ref(true),
   halfLife = ref(30),
   talk = ref(true),
   follow = ref(""),
+  cinematic = ref(false),
   pending = ref(false),
   error = ref(""),
   source = ref(""),
@@ -553,6 +554,8 @@ onBeforeUnmount(() => {
             :room="place?.indoor ? place.id : ''"
             :code="place?.indoor ? place.code : '@town'"
             :focus="focus"
+            :cinematic="cinematic && !!scene.cameraProgram"
+            @manual="cinematic = false"
             district=""
             :speaker="current?.actorId || ''"
             :lip="voice.lips.value"
@@ -580,6 +583,16 @@ onBeforeUnmount(() => {
             </option>
           </select>
           <small>{{ place?.name }} · 1080p</small>
+          <button
+            v-if="town?.cameraProgram"
+            class="thinking"
+            role="switch"
+            :aria-checked="cinematic"
+            title="随角色的动作与发言自动调整构图"
+            @click="cinematic = !cinematic"
+          >
+            <Video />运镜跟随<span class="toggle" />
+          </button>
           <button
             class="thinking"
             role="switch"

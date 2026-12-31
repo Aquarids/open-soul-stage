@@ -129,6 +129,7 @@ export type WorldNotice = {
   effect?: "fireworks" | "fireflies" | "petals";
 };
 export type World = {
+  cameraProgram?: import("./cameraDirector").CameraProgram;
   saveId: number;
   lightsOff?: boolean;
   lightKey?: string;

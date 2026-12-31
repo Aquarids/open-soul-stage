@@ -406,6 +406,7 @@ const known = computed(() =>
 );
 const icons: Record<string, typeof Boxes> = {
   watch_video: Film,
+  camera: Film,
   display: Tablet,
   sing: Mic,
   compose: Music2,
@@ -1681,6 +1682,7 @@ onMounted(() =>
                   'display',
                   'publication',
                   'live_adapter',
+                  'camera',
                 ].includes(item.entry)
               "
               class="btn"

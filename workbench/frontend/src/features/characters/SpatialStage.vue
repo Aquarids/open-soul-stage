@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { poseAt } from "./dailyMotion";
+import { cameraDirector } from "./cameraDirector";
 import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import Residents from "./Residents.vue";
@@ -32,6 +33,7 @@ const props = defineProps<{
       elev: number;
       radius: number;
       wide: boolean;
+      cinematic?: boolean;
     };
   };
   lip: number;
@@ -63,7 +65,8 @@ watch(
   },
 );
 const wide = ref(false);
-let changeCamera = () => {};
+const cinematic = ref(false);
+let changeCamera = (_mode?: string) => {};
 onBeforeUnmount(() => {
   loaded(false);
   abort.abort();
@@ -211,6 +214,10 @@ onMounted(async () => {
       radius = data.scene ? followView.distance : 4.3,
       drag: number[] | undefined;
     const saved = props.heading?.camera;
+    cinematic.value = !!(props.world.cameraProgram && saved?.cinematic);
+    const director = cameraDirector();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let lastSpoken = -Infinity;
     if (saved && saved.room === props.world.location) {
       angle = saved.angle;
       elev = saved.elev;
@@ -232,8 +239,13 @@ onMounted(async () => {
     avatar.position.copy(position());
     let goal = radius,
       goalElev = elev;
-    changeCamera = () => {
-      wide.value = !wide.value;
+    changeCamera = (mode) => {
+      cinematic.value = mode === "auto";
+      if (cinematic.value) {
+        wide.value = false;
+        return;
+      }
+      wide.value = mode ? mode === "wide" : !wide.value;
       goal = wide.value
         ? indoor
           ? 10
@@ -253,6 +265,8 @@ onMounted(async () => {
     canvas.onlostpointercapture = () => (drag = undefined);
     canvas.onpointermove = (e) => {
       if (drag) {
+        if (Math.hypot(e.clientX - drag[2], e.clientY - drag[3]) > 4)
+          cinematic.value = false;
         angle = drag[0] - (e.clientX - drag[2]) * 0.006;
         goalElev = elev = T.MathUtils.clamp(
           drag[1] + (e.clientY - drag[3]) * 0.005,
@@ -263,6 +277,7 @@ onMounted(async () => {
     };
     canvas.onwheel = (e) => {
       e.preventDefault();
+      cinematic.value = false;
       goal = radius = T.MathUtils.clamp(
         radius * Math.exp(e.deltaY * 0.001),
         3,
@@ -483,17 +498,56 @@ onMounted(async () => {
         }
         lying.lay(hybrid ? billboard : avatar, hybrid, t);
       }
-      const target = lying
-        ? lying.center
-        : avatar.position.clone().setY(hybrid ? flatFocus : 1.02);
-      tracking.lerp(target, firstView ? 1 : 1 - Math.exp(-6 * dt));
-      firstView = false;
-      orbit(
-        tracking,
-        lying ? radius * 0.57 : radius,
-        angle,
-        lying ? Math.max(0.37, elev) : elev,
-      );
+      if (props.lip > 0.045) lastSpoken = now;
+      const program =
+        cinematic.value && !props.playingBoard && props.world.cameraProgram;
+      if (program) {
+        const lens = {
+          theta: angle,
+          pitch: elev,
+          distance: lying ? radius * 0.57 : radius,
+        };
+        director.update(
+          program,
+          {
+            id: props.owner,
+            position: avatar.position,
+            yaw,
+            seated: motion?.sit ?? 0,
+            flat: hybrid,
+            moving: stride,
+            speaking: now - lastSpoken < 1200,
+            active:
+              !!daily || wave || dance || !!motion?.reach || !!motion?.drink,
+            bed: lying ? lying.center : undefined,
+          },
+          others.cast,
+          tracking,
+          lens,
+          dt,
+          cam.aspect,
+          reduced,
+          firstView,
+        );
+        firstView = false;
+        angle = lens.theta;
+        radius = goal = lying ? lens.distance / 0.57 : lens.distance;
+        elev = goalElev = lens.pitch;
+        orbit(tracking, lens.distance, angle, elev);
+      } else {
+        director.reset();
+        const target = lying
+          ? lying.center
+          : avatar.position.clone().setY(hybrid ? flatFocus : 1.02);
+        tracking.lerp(target, firstView ? 1 : 1 - Math.exp(-6 * dt));
+        firstView = false;
+        orbit(
+          tracking,
+          lying ? radius * 0.57 : radius,
+          angle,
+          lying ? Math.max(0.37, elev) : elev,
+        );
+      }
       atmosphere(
         props.world,
         tracking,
@@ -526,6 +580,7 @@ onMounted(async () => {
           elev,
           radius,
           wide: wide.value,
+          cinematic: cinematic.value,
         };
       cancelAnimationFrame(frame);
       resize.disconnect();
@@ -571,7 +626,19 @@ onMounted(async () => {
     <div v-if="$slots.thought" ref="thought" class="spatial-thought">
       <slot name="thought" />
     </div>
-    <button class="camera" @pointerdown.stop @click="changeCamera()">
+    <select
+      v-if="world.cameraProgram"
+      class="camera"
+      aria-label="镜头模式"
+      :value="cinematic ? 'auto' : wide ? 'wide' : 'close'"
+      @pointerdown.stop
+      @change="changeCamera(($event.target as HTMLSelectElement).value)"
+    >
+      <option value="close">角色近景</option>
+      <option value="wide">场景全景</option>
+      <option value="auto">运镜跟随</option>
+    </select>
+    <button v-else class="camera" @pointerdown.stop @click="changeCamera()">
       {{ wide ? "角色近景" : "场景全景" }}
     </button>
     <p v-if="error">{{ error }}</p>
@@ -615,6 +682,7 @@ onMounted(async () => {
   box-shadow: 12px 10px 0 -2px #fff4e9e0;
 }
 .camera {
+  width: auto;
   position: absolute;
   right: 18px;
   bottom: 100px;
