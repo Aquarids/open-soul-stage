@@ -14,8 +14,8 @@ Windows 双击安装包默认仅为当前用户安装。需要为所有用户安
 
 **首次打开**　Windows 版未签名，Mac 版仅有本地签名，未经 Apple 公证。只在确认文件来自官方发布页且未被篡改时继续。可将下载文件的 SHA-256 与同一版本的 `SHA256SUMS.txt` 对照。
 
-- **Windows** 若 SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息」，再选「仍要运行」。如果没有该选项，请勿关闭安全防护，可改用 Docker 版。[微软说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
-- **macOS** 若提示无法验证开发者，先尝试从「应用程序」打开一次，然后进入「系统设置 → 隐私与安全性」，在「安全性」下点击「仍要打开」并确认。[Apple 说明](https://support.apple.com/zh-cn/102445)
+- **Windows** 若 SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息」，再选「仍要运行」。
+- **macOS** 若提示无法验证开发者，先尝试从「应用程序」打开一次，然后进入「系统设置 → 隐私与安全性」，在「安全性」下点击「仍要打开」并确认。
 
 若系统明确报告恶意软件、文件损坏或校验值不一致，请停止运行并重新核实来源。
 
