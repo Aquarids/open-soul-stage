@@ -71,4 +71,17 @@ Docker 先停止服务并备份 `profiles` 和 `checkpoints` 两个数据卷。�
 
 使用 Node.js 24，在 `desktop` 目录运行 `npm ci`。Windows 运行 `npm run dist:win`。Mac 运行 `npm run dist:mac`，可追加 `-- x64` 或 `-- arm64`。成品在 `artifacts/desktop/`。也可在 GitHub Actions 运行 Desktop。
 
+## 引用
+
+如果 SoulStage 对你有用，欢迎引用[我们的论文](https://arxiv.org/abs/2612.47907)。
+
+```bibtex
+@article{wang2026soulstage,
+  title         = {SoulStage: Interactive AI Companions in a Simulated Society},
+  author        = {Zhaoqi Wang and Zijian Zhang and Jiamou Liu},
+  journal={arXiv preprint arXiv:2612.47907},
+  year={2026}
+}
+```
+
 [MIT License](LICENSE)
