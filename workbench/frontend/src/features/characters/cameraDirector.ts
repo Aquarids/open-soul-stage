@@ -14,6 +14,7 @@ type Subject = {
   moving: boolean;
   yaw: number;
   speaking: boolean;
+  liveSide?: number;
   active: boolean;
   bed?: Vector3;
   flat: boolean;
@@ -73,10 +74,12 @@ export function cameraDirector() {
   ) {
     const { id, position, bed, moving } = lead;
     const changed = subject !== id;
+    const single = !!lead.liveSide && !bed && !moving;
     const cut =
       firstFrame ||
       (changed &&
-        (lens.distance <= 0 ||
+        (single ||
+          lens.distance <= 0 ||
           lens.distance > 20 ||
           anchor.distanceToSquared(bed ?? position) > 36));
     if (changed) {
@@ -86,7 +89,7 @@ export function cameraDirector() {
     }
     let peer: Vector3 | undefined,
       nextPartner = "";
-    if (!bed && !moving && !lead.active) {
+    if (!bed && !moving && !lead.active && !single) {
       let nearest = program.pairRange;
       for (const [key, { body }] of cast) {
         if (key === id || !body.visible) continue;
@@ -106,7 +109,7 @@ export function cameraDirector() {
         ? "walk"
         : peer
           ? "pair"
-          : lead.speaking
+          : single || lead.speaking
             ? "speech"
             : lead.active
               ? "action"
@@ -114,7 +117,8 @@ export function cameraDirector() {
     hold -= dt;
     if (
       changed ||
-      (desired !== shot && (hold <= 0 || bed || moving || shot === "rest"))
+      (desired !== shot &&
+        (hold <= 0 || bed || moving || single || shot === "rest"))
     ) {
       shot = desired;
       elapsed = 0;
@@ -149,7 +153,9 @@ export function cameraDirector() {
     }
     aim.y += sample(3);
     distance = Math.max(distance, (bed ? 2.7 : 1.58) / (width * 0.58));
-    const turn = sample(1) * direction;
+    const turn = single
+      ? (lead.liveSide ?? 0) * (0.22 + sample(1) * 0.5)
+      : sample(1) * direction;
     const delta = Math.atan2(
       Math.sin(turn - lens.theta),
       Math.cos(turn - lens.theta),

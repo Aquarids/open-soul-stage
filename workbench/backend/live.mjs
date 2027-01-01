@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { serveAudio } from "./audio.mjs";
 import { liveRoom, viewerHistory } from "../../src/modules/live/room.mjs";
 import { connectBilibili } from "../../src/modules/live/bilibili.mjs";
-import { mockMessage } from "../../src/modules/live/adapter.mjs";
+import { clean, mockMessage } from "../../src/modules/live/adapter.mjs";
 import {
   encode,
   encoderPath,
@@ -29,6 +29,15 @@ export function liveApi({
   env = process.env,
 }) {
   const memory = viewerHistory(store.db);
+  store.db.exec(
+    "CREATE TABLE IF NOT EXISTS live_announcement(id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL)",
+  );
+  const announcement = store.db.prepare(
+    "SELECT text FROM live_announcement WHERE id=1",
+  );
+  const publish = store.db.prepare(
+    "INSERT OR REPLACE INTO live_announcement VALUES(1,?)",
+  );
   let session,
     notice = "";
   const project = {
@@ -71,6 +80,7 @@ export function liveApi({
   }
   const status = () => ({
     notice,
+    announcement: announcement.get()?.text ?? "",
     connecting: !!session?.connecting,
     projectConfigured: configured,
     active: !!session,
@@ -290,7 +300,15 @@ export function liveApi({
       if (req.headers["content-type"] !== "application/json")
         return send({}, 415);
       const input = JSON.parse((await body(req, 8192)).toString());
-      if (input.op === "start") start(input);
+      if (input.op === "announcement") {
+        if (input.session !== s?.id)
+          return send({ error: "直播会话已变化。" }, 409);
+        if (typeof input.text !== "string") throw Error("请填写公告内容。");
+        const text = input.text.replace(/\r\n?/g, "\n").trim();
+        if (text.length > 72 || text.split("\n").length > 4)
+          throw Error("公告最多 72 个字符，可手动分成 4 行。");
+        publish.run(text);
+      } else if (input.op === "start") start(input);
       else {
         if (!s || session !== s || input.session !== s.id)
           return send({ error: "直播会话已变化。" }, 409);
@@ -300,7 +318,13 @@ export function liveApi({
           await connect(s, input);
         else if (input.op === "disconnect" && s.mode === "broadcast")
           disconnect(s);
-        else if (input.op === "ack") s.room.ack(input.n);
+        else if (input.op === "host") {
+          const text = clean(input.text);
+          if (!text || text.length > 80)
+            throw Error("主播发言需填写 1 至 80 个字符。");
+          s.room.receive({ type: "host", name: "主播", text, value: 0 });
+          s.room.tick();
+        } else if (input.op === "ack") s.room.ack(input.n);
         else if (input.op === "test" && s.mode === "simulation") {
           if (
             !Array.isArray(input.messages) ||

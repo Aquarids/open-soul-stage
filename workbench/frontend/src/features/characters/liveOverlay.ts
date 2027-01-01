@@ -3,9 +3,7 @@ import type { FeedRow } from "./liveOutput";
 const x = 1374,
   width = 504,
   top = 40,
-  chatTop = 248,
-  start = chatTop + 74,
-  maxHeight = 536;
+  gap = 20;
 const font = 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
 const white = "#fffaf4",
   gold = "#ffdbab";
@@ -54,7 +52,41 @@ function hint(c: CanvasRenderingContext2D, names: string[], time: number) {
     left += size + 12;
   }
 }
+function wrap(c: CanvasRenderingContext2D, text: string, limit: number) {
+  const lines: string[] = [];
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    for (const ch of paragraph) {
+      if (line && c.measureText(line + ch).width > limit) {
+        lines.push(line);
+        line = "";
+      }
+      line += ch;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function announcement(c: CanvasRenderingContext2D, y: number, lines: string[]) {
+  const height = 76 + lines.length * 36;
+  panel(c, y, height);
+  c.font = "600 26px " + font;
+  c.fillStyle = gold;
+  c.fillText("直播公告", x + 26, y + 35);
+  c.font = "500 27px " + font;
+  c.fillStyle = white;
+  lines.forEach((line, i) => c.fillText(line, x + 26, y + 77 + i * 36));
+  return y + height + gap;
+}
 function paintRow(c: CanvasRenderingContext2D, row: FeedRow, y: number) {
+  if (row.type === "host") {
+    c.font = "600 27px " + font;
+    c.fillStyle = "#ffce70";
+    const lines = wrap(c, "主播：" + row.text, width - 48);
+    for (const [i, line] of lines.entries())
+      c.fillText(line, 22, y + 25 + i * 36);
+    return 14 + 36 * lines.length;
+  }
   const paid = row.type === "sc",
     gift = row.type === "gift";
   let left = 22;
@@ -87,7 +119,7 @@ function paintRow(c: CanvasRenderingContext2D, row: FeedRow, y: number) {
 export function liveOverlay() {
   const rows = document.createElement("canvas");
   rows.width = width;
-  rows.height = 860;
+  rows.height = 2600;
   const ink = rows.getContext("2d")!;
   ink.textBaseline = "middle";
   let last = "",
@@ -96,12 +128,18 @@ export function liveOverlay() {
     changed = 0,
     scroll = 0,
     until = 0,
-    room = "";
+    room = "",
+    lastNotice = "",
+    noticeLines: string[] = [],
+    chatTop = top,
+    maxHeight = 0;
   function draw(
     c: CanvasRenderingContext2D,
     names: string[],
     session: string,
     feed: FeedRow[],
+    interactive: boolean,
+    notice: string,
   ) {
     const now = performance.now();
     if (room !== session) {
@@ -109,6 +147,26 @@ export function liveOverlay() {
       last = "";
       height = scroll = shift = 0;
     }
+    c.save();
+    c.textBaseline = "middle";
+    c.textAlign = "left";
+    if (interactive) hint(c, names, now);
+    chatTop = interactive ? top + 188 + gap : top;
+    if (notice) {
+      if (lastNotice !== notice) {
+        lastNotice = notice;
+        c.font = "500 27px " + font;
+        noticeLines = wrap(c, notice, width - 52);
+      }
+      chatTop = announcement(c, chatTop, noticeLines);
+    }
+    if (!interactive && !feed.length) {
+      c.restore();
+      maxHeight = 0;
+      return notice ? chatTop - gap : 0;
+    }
+    maxHeight = Math.min(536, 978 - chatTop - 94);
+    const start = chatTop + 74;
     const key = feed.map((r) => r.n).join(",");
     if (key !== last) {
       const old = height;
@@ -128,13 +186,9 @@ export function liveOverlay() {
       shift = added
         ? Math.min(step, Math.max(0, old + step - Math.min(maxHeight, height)))
         : 0;
-      scroll = Math.min(scroll, Math.max(0, height - maxHeight));
     }
-    if (now > until) scroll = 0;
-    c.save();
-    c.textBaseline = "middle";
-    c.textAlign = "left";
-    hint(c, names, now);
+    scroll =
+      now > until ? 0 : Math.min(scroll, Math.max(0, height - maxHeight));
     const visible = Math.min(maxHeight, Math.max(100, height));
     panel(c, chatTop, visible + 94);
     c.fillStyle = gold;
@@ -171,12 +225,17 @@ export function liveOverlay() {
     return chatTop + visible + 94;
   }
   function wheel(e: WheelEvent, canvas?: HTMLCanvasElement) {
-    if (!canvas || height <= maxHeight) return;
+    if (!canvas || !maxHeight || height <= maxHeight) return;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / 1920, box.height / 1080);
     const px = (e.clientX - box.left - box.width / 2) / scale + 960;
     const py = (e.clientY - box.top - box.height / 2) / scale + 540;
-    if (px < x || px > x + width || py < chatTop || py > start + maxHeight + 20)
+    if (
+      px < x ||
+      px > x + width ||
+      py < chatTop ||
+      py > chatTop + maxHeight + 94
+    )
       return;
     e.preventDefault();
     e.stopPropagation();

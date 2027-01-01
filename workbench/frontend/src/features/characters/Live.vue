@@ -10,6 +10,11 @@ import {
 import {
   Radio,
   Brain,
+  ScanLine,
+  Focus,
+  Clapperboard,
+  MapPin,
+  RotateCcw,
   FlaskConical,
   Maximize2,
   Send,
@@ -20,12 +25,14 @@ import {
   Store,
   Video,
   MessageCircle,
+  Megaphone,
   Gift,
   Star,
 } from "lucide-vue-next";
 import TownStage from "./TownStage.vue";
 import Residents from "./Residents.vue";
 import { useVoice } from "./voice";
+import { useLiveCamera } from "./liveCamera";
 import { liveOverlay } from "./liveOverlay";
 import { deviceZone } from "./environment";
 import type { Town } from "./community";
@@ -45,12 +52,19 @@ const live = ref(true),
   seconds = ref(5),
   halfLife = ref(30),
   talk = ref(true),
-  follow = ref(""),
-  cinematic = ref(false),
+  stage = ref<InstanceType<typeof TownStage>>(),
   pending = ref(false),
   error = ref(""),
   source = ref(""),
   market = ref<InstanceType<typeof MarketDialog>>();
+const hostText = ref(""),
+  announcementDraft = ref<string>();
+const announcement = computed({
+  get: () => announcementDraft.value ?? state.value.announcement ?? "",
+  set: (text: string) => {
+    announcementDraft.value = text;
+  },
+});
 const credentials = ref({ appId: "", key: "", secret: "", code: "" });
 const address = ref(""),
   key = ref(""),
@@ -67,8 +81,7 @@ const canvas = ref<HTMLCanvasElement>(),
   voice = useVoice("/api/live");
 const current = shallowRef<Line>(),
   clock = ref(0),
-  directed = ref(""),
-  loaded = ref("");
+  loaded = ref(false);
 const performers = shallowRef<InstanceType<typeof Residents>>();
 const overlay = liveOverlay();
 const switching = ref(false);
@@ -77,17 +90,6 @@ const active = computed(() => state.value.active),
   preview = computed(() =>
     ids.value.filter((id) => town.value?.members.some((m) => m.id === id)),
   );
-const focus = computed(
-  () =>
-    follow.value ||
-    (preview.value.includes(directed.value) ? directed.value : "") ||
-    preview.value[0] ||
-    "",
-);
-const place = computed(() => {
-  const m = town.value?.members.find((m) => m.id === focus.value);
-  return !m?.trip ? town.value?.rooms.find((r) => r.id === m?.room) : undefined;
-});
 const scene = computed(() => {
   const t = town.value;
   if (!t) return;
@@ -103,6 +105,40 @@ const scene = computed(() => {
       ),
   };
 });
+const onAir = computed(
+  () => state.value.playing?.actorId ?? current.value?.actorId ?? "",
+);
+const {
+  cameraMode,
+  follow,
+  focus,
+  target,
+  place,
+  locations,
+  locationText,
+  district,
+  room,
+  stageKey,
+  cinematic,
+  chooseMode,
+  pin,
+  visit,
+} = useLiveCamera(scene, onAir);
+const cameraModes = [
+  { id: "free", label: "自由视角", icon: ScanLine },
+  { id: "follow", label: "角色跟随", icon: Focus },
+  { id: "cinematic", label: "运镜跟随", icon: Video },
+  { id: "auto", label: "自动导播", icon: Clapperboard },
+] as const;
+function resetView(id = place.value?.id ?? "") {
+  if (id && scene.value?.map.places[id]) stage.value?.locate(id);
+  else stage.value?.overview();
+}
+function gotoPlace(id: string) {
+  const oldKey = stageKey.value;
+  visit(id);
+  if (cameraMode.value === "free" && oldKey === stageKey.value) resetView(id);
+}
 const visible = computed(
   () =>
     scene.value?.members.filter((m) =>
@@ -132,7 +168,8 @@ const canStart = computed(
 );
 const interactive = computed(
   () =>
-    !live.value || (state.value.linked && state.value.connection === "已连接"),
+    !live.value ||
+    (!!state.value.linked && state.value.connection === "已连接"),
 );
 const linking = ref(false);
 const mediaAvailable =
@@ -189,12 +226,11 @@ async function speak(line: Line) {
   if (playing === ticket) return;
   voice.stop();
   playing = ticket;
-  directed.value = line.actorId ?? "";
   const until = performance.now() + 5000;
   while (
     !closed &&
     playing === ticket &&
-    loaded.value !== focus.value &&
+    !loaded.value &&
     performance.now() < until
   )
     await new Promise((ok) => setTimeout(ok, 70));
@@ -365,6 +401,22 @@ function stop() {
     source.value = "";
   });
 }
+function sendHost() {
+  const text = hostText.value.trim();
+  if (!text || !canControl.value || pushing.value || linking.value) return;
+  voice.unlock();
+  void run(async () => {
+    await openStudio();
+    await request("host", { text });
+    if (hostText.value.trim() === text) hostText.value = "";
+  });
+}
+function saveAnnouncement(text: string) {
+  void run(async () => {
+    await request("announcement", { text: text.trim() });
+    announcementDraft.value = undefined;
+  });
+}
 function test(messages: object[]) {
   void run(async () => {
     await request("test", { messages });
@@ -393,21 +445,21 @@ function summarize(e: ViewerEvent) {
   );
 }
 function draw(ctx: CanvasRenderingContext2D) {
-  loaded.value = focus.value;
-  const bottom = interactive.value
-    ? overlay.draw(
-        ctx,
-        hostNames.value,
-        session() ?? "",
-        state.value.feed ?? [],
-      )
-    : 0;
-  renderTitles(ctx, current.value, bottom);
+  loaded.value = true;
+  const bottom = overlay.draw(
+    ctx,
+    hostNames.value,
+    session() ?? "",
+    state.value.feed ?? [],
+    interactive.value,
+    state.value.announcement ?? "",
+  );
+  renderTitles(ctx, current.value, bottom, interactive.value);
 }
 watch(
-  () => [focus.value, place.value?.id].join(":"),
+  () => [stageKey.value, focus.value, district.value].join(":"),
   () => {
-    loaded.value = "";
+    loaded.value = false;
   },
   { flush: "sync" },
 );
@@ -451,9 +503,6 @@ async function togglePush() {
 watch(talk, (on) => {
   if (on) voice.unlock();
   else voice.stop();
-});
-watch(ids, () => {
-  if (!ids.value.includes(follow.value)) follow.value = "";
 });
 function leave() {
   if (closed) return;
@@ -523,10 +572,7 @@ onBeforeUnmount(() => {
     </p>
     <div class="layout">
       <div class="left">
-        <section
-          class="view"
-          @wheel.capture="interactive && overlay.wheel($event, canvas)"
-        >
+        <section class="view" @wheel.capture="overlay.wheel($event, canvas)">
           <Residents
             v-if="scene && preview.length"
             ref="performers"
@@ -542,21 +588,22 @@ onBeforeUnmount(() => {
           />
           <TownStage
             v-if="scene && preview.length && canvas && performers"
+            ref="stage"
             :performers="performers"
-            :key="
-              [
-                scene.universe.current.saveId,
-                scene.map.version,
-                place?.indoor ? place.id : 'street',
-              ].join('/')
-            "
+            :key="stageKey"
             :town="scene"
-            :room="place?.indoor ? place.id : ''"
+            :room="room"
             :code="place?.indoor ? place.code : '@town'"
             :focus="focus"
-            :cinematic="cinematic && !!scene.cameraProgram"
-            @manual="cinematic = false"
-            district=""
+            :cinematic="cinematic"
+            :directing="cameraMode === 'auto'"
+            :on-air="onAir"
+            :district="district"
+            @manual="pin(focus)"
+            @free="chooseMode('free')"
+            @enter="gotoPlace"
+            @district="gotoPlace"
+            @follow="pin"
             :speaker="current?.actorId || ''"
             :lip="voice.lips.value"
             :monitor="canvas"
@@ -575,49 +622,134 @@ onBeforeUnmount(() => {
           <p v-if="!preview.length">选择参播角色以预览画面</p>
           <small v-else-if="!loaded" class="loading">正在准备镜头…</small>
         </section>
-        <div class="tools">
-          <select v-model="follow" aria-label="跟随镜头">
-            <option value="">跟随发言者</option>
-            <option v-for="m in scene?.members" :key="m.id" :value="m.id">
-              {{ m.name }}
-            </option>
-          </select>
-          <small>{{ place?.name }} · 1080p</small>
-          <button
-            v-if="town?.cameraProgram"
-            class="thinking"
-            role="switch"
-            :aria-checked="cinematic"
-            title="随角色的动作与发言自动调整构图"
-            @click="cinematic = !cinematic"
+        <section class="director" aria-label="直播镜头">
+          <div class="camera-modes" role="group" aria-label="镜头模式">
+            <template v-for="item in cameraModes" :key="item.id">
+              <button
+                v-if="item.id !== 'cinematic' || scene?.cameraProgram"
+                :aria-pressed="cameraMode === item.id"
+                :disabled="!preview.length || !canControl"
+                @click="chooseMode(item.id)"
+              >
+                <component :is="item.icon" />{{ item.label }}
+              </button>
+            </template>
+          </div>
+          <div class="director-controls">
+            <div class="target">
+              <template v-if="cameraMode === 'free'">
+                <select
+                  aria-label="自由视角地点"
+                  :value="place?.id ?? ''"
+                  :disabled="!canControl || !preview.length"
+                  @change="
+                    gotoPlace(($event.target as HTMLSelectElement).value)
+                  "
+                >
+                  <option value="">{{ scene?.map.title || "小镇" }}全景</option>
+                  <option v-for="r in locations" :key="r.id" :value="r.id">
+                    {{ r.name }}
+                  </option>
+                </select>
+                <button
+                  @click="resetView()"
+                  :disabled="!canControl || !preview.length"
+                  title="重置视角"
+                  aria-label="重置视角"
+                >
+                  <RotateCcw />
+                </button>
+              </template>
+              <span v-else-if="cameraMode === 'auto'" class="subject">
+                <i />{{ target?.name || "等待参播角色" }}
+              </span>
+              <select
+                v-else
+                v-model="follow"
+                aria-label="跟随对象"
+                :disabled="!canControl || !preview.length"
+              >
+                <option value="">跟随发言者</option>
+                <option v-for="m in scene?.members" :key="m.id" :value="m.id">
+                  {{ m.name }}
+                </option>
+              </select>
+            </div>
+            <div class="tools">
+              <button
+                class="thinking"
+                role="switch"
+                aria-label="自主思考"
+                :aria-checked="!!town?.running"
+                :disabled="
+                  switching ||
+                  !town ||
+                  (!town.running && (!town.ready || !town.members.length))
+                "
+                title="与世界自主活动同步。开启后，参播角色在空闲时也能主动说话，关闭页面后世界仍会消耗模型额度。"
+                @click="toggleThinking"
+              >
+                <Brain />自主思考<span class="toggle" />
+              </button>
+              <button :aria-pressed="talk" @click="talk = !talk">
+                <Volume2 v-if="talk" /><VolumeX v-else />配音
+              </button>
+              <button
+                :disabled="!preview.length"
+                @click="canvas?.requestFullscreen()"
+              >
+                <Maximize2 />纯净画面
+              </button>
+            </div>
+          </div>
+          <div class="camera-info" v-if="preview.length">
+            <MapPin /><span>{{ locationText }}</span
+            ><span class="resolution">1080p</span>
+          </div>
+          <small class="camera-tip" v-if="cameraMode === 'free'"
+            >拖动平移，右键拖动旋转，滚轮缩放。点击角色可跟随。</small
           >
-            <Video />运镜跟随<span class="toggle" />
-          </button>
-          <button
-            class="thinking"
-            role="switch"
-            aria-label="自主思考"
-            :aria-checked="!!town?.running"
-            :disabled="
-              switching ||
-              !town ||
-              (!town.running && (!town.ready || !town.members.length))
-            "
-            title="与世界自主活动同步。开启后，参播角色在空闲时也能主动说话，关闭页面后世界仍会消耗模型额度。"
-            @click="toggleThinking"
+          <small class="camera-tip" v-if="cameraMode === 'auto'"
+            >发言时切到说话的人，停顿时切回同框或跟拍正在行动的角色。</small
           >
-            <Brain />自主思考<span class="toggle" />
-          </button>
-          <button :aria-pressed="talk" @click="talk = !talk">
-            <Volume2 v-if="talk" /><VolumeX v-else />配音
-          </button>
-          <button
-            :disabled="!preview.length"
-            @click="canvas?.requestFullscreen()"
-          >
-            <Maximize2 />纯净画面
-          </button>
-        </div>
+        </section>
+        <form class="host-chat" @submit.prevent="sendHost">
+          <div class="host-input">
+            <label for="host-speech">主播</label>
+            <input
+              id="host-speech"
+              v-model="hostText"
+              maxlength="80"
+              autocomplete="off"
+              placeholder="对全体说话，@名字 可点名"
+              :disabled="!canControl"
+            />
+            <button
+              class="primary"
+              type="submit"
+              :disabled="
+                !hostText.trim() ||
+                !canControl ||
+                pending ||
+                pushing ||
+                linking ||
+                (!active && !canStart)
+              "
+            >
+              <Send />{{ active ? "发送" : "导播并发送" }}
+            </button>
+          </div>
+          <small>
+            {{
+              active
+                ? "发言会显示在画面右侧的「直播消息」中。"
+                : "发送时启动本地导播，不会自动推流。"
+            }}
+            <span v-if="state.hostPending"
+              >排队中 {{ state.hostPending }} 条</span
+            >
+          </small>
+        </form>
         <section class="box log">
           <div class="rowTitle">
             <h2>导播记录</h2>
@@ -648,16 +780,23 @@ onBeforeUnmount(() => {
             {{
               interactive
                 ? "入选的弹幕、礼物和角色回应会显示在这里。"
-                : "角色自主发言后，台词会显示在这里。"
+                : "主播发言和角色的回应会显示在这里。"
             }}
           </p>
           <article v-for="line in list" :key="line.n">
             <div class="entry">
               <span class="badge" :class="line.event.type">{{
-                { chat: "弹幕", gift: "礼物", sc: "SC", idle: "主动" }[
-                  line.event.type
-                ]
-              }}</span>{{ summarize(line.event)
+                {
+                  chat: "弹幕",
+                  gift: "礼物",
+                  sc: "SC",
+                  idle: "主动",
+                  host: "主播",
+                }[line.event.type]
+              }}</span>{{
+                line.event.type === "host"
+                  ? line.event.text
+                  : summarize(line.event)
               }}<small v-if="line.event.value">¥{{ line.event.value }}</small
               ><small v-if="line.event.boost">送礼加权</small
               ><time>{{ new Date(line.at).toLocaleTimeString() }}</time>
@@ -713,6 +852,48 @@ onBeforeUnmount(() => {
             试演会调用真实模型和已开启的配音。仅在本机预览，不会公开推流。
           </p>
         </section>
+        <details class="box announcement">
+          <summary>
+            <Megaphone />直播公告<small>{{
+              state.announcement ? "已显示" : "未设置"
+            }}</small>
+          </summary>
+          <form @submit.prevent="saveAnnouncement(announcement)">
+            <textarea
+              v-model="announcement"
+              rows="3"
+              aria-label="直播公告"
+              placeholder="写下今天的主题、开播时间或互动说明"
+              maxlength="72"
+              :disabled="pending || !canControl"
+            />
+            <small
+              >保存后显示在直播消息上方，未接入弹幕时也会显示。可手动分成 4
+              行。</small
+            >
+            <div class="announcement-actions">
+              <small>{{ announcement.length }} / 72</small>
+              <button
+                type="button"
+                :disabled="pending || !canControl || !state.announcement"
+                @click="saveAnnouncement('')"
+              >
+                撤下
+              </button>
+              <button
+                class="primary"
+                :disabled="
+                  pending ||
+                  !canControl ||
+                  !announcement.trim() ||
+                  announcement.trim() === state.announcement
+                "
+              >
+                保存并显示
+              </button>
+            </div>
+          </form>
+        </details>
         <section class="box" v-if="!live">
           <div class="rowTitle">
             <h2>模拟观众</h2>
@@ -1057,11 +1238,145 @@ form,
   object-fit: contain;
   background: #000;
 }
-.tools small {
-  flex: 1;
+.left {
+  grid-template-columns: minmax(0, 1fr);
 }
-.tools select {
-  max-width: 45%;
+.director {
+  container-type: inline-size;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.camera-modes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  background: #101226;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.camera-modes button {
+  min-width: 0;
+  gap: 7px;
+  background: transparent;
+  border-color: transparent;
+  white-space: nowrap;
+  color: var(--muted);
+  padding: 9px 4px;
+  border-radius: 11px;
+}
+.camera-modes button:hover {
+  background: #ffffff0a;
+  color: var(--text);
+}
+.camera-modes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: #373141;
+  border-color: #ffcea430;
+}
+.director-controls {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.target,
+.subject,
+.camera-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.target select {
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+  padding-right: 38px;
+  text-overflow: ellipsis;
+}
+.target button {
+  flex: none;
+}
+.subject {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  padding: 9px 12px;
+}
+.subject i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: #75deb9;
+}
+.camera-info,
+.camera-tip {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  padding-inline: 3px;
+}
+.camera-info {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.camera-info svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.camera-info span {
+  overflow-wrap: anywhere;
+}
+.resolution {
+  white-space: nowrap;
+}
+.resolution::before {
+  content: "·";
+  margin-right: 8px;
+}
+.camera-tip {
+  margin-top: -5px;
+}
+.tools {
+  gap: 8px;
+}
+.tools button {
+  white-space: nowrap;
+}
+@container (max-width:610px) {
+  .director-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tools {
+    display: grid;
+    grid-template-columns: 1.32fr 0.85fr 1.15fr;
+    gap: 6px;
+  }
+  .tools button {
+    min-width: 0;
+    padding: 9px 4px;
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+@container (max-width:415px) {
+  .camera-modes button {
+    font-size: 12px;
+    gap: 3px;
+    flex-direction: column;
+    padding: 7px 0;
+  }
+  .tools button {
+    font-size: 12px;
+  }
+  .tools button svg {
+    display: none;
+  }
 }
 .toggle {
   display: inline-flex;
@@ -1193,6 +1508,118 @@ form,
   margin-top: 14px;
   gap: 10px;
 }
+.host-chat {
+  margin: 0;
+  gap: 7px;
+}
+.host-input,
+.announcement summary,
+.announcement-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.host-input {
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--line);
+  background: #121427;
+  border-radius: 16px;
+}
+.host-input label,
+.host-input button {
+  flex: none;
+}
+.host-input label {
+  color: #ffce70;
+  font-size: 14px;
+  font-weight: 600;
+}
+.host-input input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  padding: 6px 2px;
+  background: transparent;
+}
+.host-chat small,
+.announcement small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.host-chat small {
+  padding: 0 4px;
+}
+.host-chat small span {
+  color: var(--accent);
+}
+.announcement summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.announcement summary::-webkit-details-marker {
+  display: none;
+}
+.announcement summary svg {
+  color: var(--accent);
+}
+.announcement summary small {
+  margin-left: auto;
+  font-weight: 400;
+}
+.announcement summary::after {
+  content: "";
+  height: 7px;
+  width: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translateY(-2px);
+  margin-right: 3px;
+}
+.announcement[open] summary::after {
+  transform: rotate(225deg) translateY(-2px);
+}
+.announcement textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 90px;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #121427;
+}
+.announcement-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.announcement-actions small {
+  margin-right: auto;
+}
+.announcement-actions button {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.badge.host {
+  color: #34210d;
+  background: #ffce70;
+}
+@media (max-width: 480px) {
+  .host-input {
+    padding-left: 9px;
+    gap: 6px;
+  }
+  .host-input button {
+    padding: 9px 10px;
+    font-size: 13px;
+  }
+  .host-input button svg {
+    display: none;
+  }
+}
 .log {
   max-height: 410px;
   overflow: auto;
@@ -1251,13 +1678,6 @@ article p {
   }
   .box {
     padding: 14px;
-  }
-  .tools {
-    gap: 6px;
-  }
-  .tools button {
-    font-size: 12px;
-    padding: 8px;
   }
   .top h1 {
     font-size: 27px;

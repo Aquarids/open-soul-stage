@@ -1,6 +1,6 @@
 export type ViewerEvent = {
   name: string;
-  type: "gift" | "sc" | "chat" | "idle";
+  type: "gift" | "sc" | "chat" | "idle" | "host";
   value: number;
   text: string;
   quantity?: number;
@@ -35,6 +35,8 @@ export type Session = {
   halfLife?: number;
   pushing?: boolean;
   notice?: string;
+  announcement?: string;
+  hostPending?: number;
   log?: Line[];
   feed?: FeedRow[];
   playing?: Line;
@@ -74,6 +76,7 @@ export function renderTitles(
   c: CanvasRenderingContext2D,
   line: Line | undefined,
   panelBottom: number,
+  interactive: boolean,
 ) {
   c.save();
   c.fillStyle = "#14102cbc";
@@ -84,7 +87,7 @@ export function renderTitles(
   c.textBaseline = "middle";
   c.fillStyle = "#fff8ef";
   c.font = "500 26px system-ui";
-  c.fillText(panelBottom ? "AI 生成 · 互动" : "AI 生成 · 直播", 151, 69);
+  c.fillText(interactive ? "AI 生成 · 互动" : "AI 生成 · 直播", 151, 69);
   if (line?.text) {
     c.font = "600 40px system-ui";
     const lines: string[] = [];

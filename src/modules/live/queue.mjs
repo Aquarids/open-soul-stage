@@ -38,11 +38,12 @@ export function liveQueue({
   random = Math.random,
   policy = () => ({}),
 } = {}) {
-  const windowMs = seconds * 1000,
+  let windowMs = seconds * 1000,
     decay = halfLife * 60000;
   let boundary = clock() + windowMs;
   const chats = new Map(),
     priority = [],
+    hostMessages = [],
     feed = [],
     support = new Map(),
     seen = new Map(),
@@ -85,6 +86,12 @@ export function liveQueue({
       withdraw(event.ids);
       return;
     }
+    const targets = audienceFor(event.text, hosts);
+    if (event.type === "host") {
+      if (!targets.length) throw Error("没有匹配的参播角色，请检查 @名字。");
+      if (hostMessages.length >= 10)
+        throw Error("还有 10 条主播发言在排队，请稍后再发。");
+    }
     stats.received++;
     const key =
       event.type + ":" + (event.scId || event.eventId || randomUUID());
@@ -95,7 +102,6 @@ export function liveQueue({
     remember(seen, key, now, 10000);
     feed.push({ ...publicEvent(event), n: stats.received, scId: event.scId });
     if (feed.length > 10) feed.shift();
-    const targets = audienceFor(event.text, hosts);
     if (!targets.length) {
       stats.unknown++;
       return;
@@ -106,6 +112,10 @@ export function liveQueue({
       targets: targets.map((h) => h.id),
       directed: /[@＠]/.test(event.text),
     };
+    if (e.type === "host") {
+      hostMessages.push(e);
+      return e;
+    }
     if (e.type === "gift" && e.value > 0) {
       remember(
         support,
@@ -156,6 +166,8 @@ export function liveQueue({
       (priority[0].type === "sc" || now - priority[0].at >= 1200)
     )
       selected = priority.shift();
+    else if (!busy && !priority.length && hostMessages.length)
+      selected = hostMessages.shift();
     if (now >= boundary) {
       if (
         !busy &&
@@ -196,19 +208,33 @@ export function liveQueue({
     }
     if (selected) {
       stats.chosen++;
-      remember(recent, selected.uid, now, 512);
+      if (selected.type !== "host") remember(recent, selected.uid, now, 512);
     }
     return selected;
   }
   return {
     add,
     take,
-    pending: () => chats.size > 0 || priority.length > 0,
+    pending: () =>
+      chats.size > 0 || priority.length > 0 || hostMessages.length > 0,
+    setAudience(timing) {
+      if (timing) {
+        seconds = timing.seconds;
+        windowMs = seconds * 1000;
+        decay = timing.halfLife * 60000;
+      }
+      boundary = clock() + windowMs;
+      for (const map of [chats, support, seen, recent]) map.clear();
+      priority.length = 0;
+      for (let i = feed.length - 1; i >= 0; i--)
+        if (feed[i].type !== "host") feed.splice(i, 1);
+    },
     stats,
     withdraw,
     view: () => ({
       feed: feed.map(({ scId, ...message }) => message),
       chats: chats.size,
+      hostPending: hostMessages.length,
       urgent: priority.length,
       remaining: Math.max(0, boundary - clock()),
       stats: { ...stats },

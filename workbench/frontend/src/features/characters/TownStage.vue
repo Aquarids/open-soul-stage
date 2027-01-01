@@ -14,6 +14,8 @@ const props = defineProps<{
   code: string;
   focus: string;
   cinematic?: boolean;
+  directing?: boolean;
+  onAir?: string;
   district: string;
   speaker: string;
   lip: number;
@@ -123,7 +125,21 @@ onMounted(async () => {
         (f - b + 5) / 0.634,
       );
     };
+    const center = model.positions?.center ?? [0, 0, 0];
+    const points = Object.values(model.positions ?? {});
+    const roomBounds = [
+      Math.min(center[0] - 2, ...points.map((p) => p[0])),
+      Math.min(center[2] - 2, ...points.map((p) => p[2])),
+      Math.max(center[0] + 2, ...points.map((p) => p[0])),
+      Math.max(center[2] + 2, ...points.map((p) => p[2])),
+    ];
     overview = () => {
+      if (!outside.value) {
+        reset();
+        anchor.set(center[0], center[1] + 1.06, center[2]);
+        first = false;
+        return;
+      }
       const [l, b, r, f] = props.town.map.bounds;
       anchor.set((l + r) / 2, 1.6, (b + f) / 2);
       theta = 0.08;
@@ -155,8 +171,14 @@ onMounted(async () => {
       if (!drag) return;
       const dx = e.clientX - drag[2],
         dy = e.clientY - drag[3];
-      if (props.cinematic && Math.hypot(dx, dy) > 5) emit("manual");
-      if (drag[6] === 2 || props.focus || !outside.value || e.shiftKey) {
+      if ((props.cinematic || props.directing) && Math.hypot(dx, dy) > 5)
+        emit("manual");
+      if (
+        drag[6] === 2 ||
+        props.focus ||
+        (!outside.value && !props.monitor) ||
+        e.shiftKey
+      ) {
         theta = drag[0] - dx * 0.006;
         pitch = T.MathUtils.clamp(drag[1] + dy * 0.005, 0.08, 1.48);
       } else {
@@ -211,7 +233,7 @@ onMounted(async () => {
     canvas.onlostpointercapture = () => (drag = null);
     canvas.onwheel = (e) => {
       e.preventDefault();
-      if (props.cinematic) emit("manual");
+      if (props.cinematic || props.directing) emit("manual");
       distance = T.MathUtils.clamp(
         distance * Math.exp(e.deltaY * 0.001),
         3,
@@ -227,8 +249,8 @@ onMounted(async () => {
       const focus = residents.find((m) => m.id === props.focus);
       if (!framed && el.clientHeight && el.clientWidth) {
         camera.aspect = el.clientWidth / el.clientHeight;
-        if (outside.value && !focus) {
-          if (props.district) locate(props.district);
+        if ((outside.value || props.monitor) && !focus) {
+          if (outside.value && props.district) locate(props.district);
           else overview();
         }
         framed = true;
@@ -239,11 +261,11 @@ onMounted(async () => {
         first = true;
       }
       prevFocus = props.focus;
-      if (!focus && outside.value) {
+      if (!focus && (outside.value || props.monitor)) {
         const dx = Number(keys.has("KeyD")) - Number(keys.has("KeyA")),
           dz = Number(keys.has("KeyS")) - Number(keys.has("KeyW")),
           k = dt * Math.max(5, distance * 0.45);
-        const [l, b, r, f] = t.map.bounds;
+        const [l, b, r, f] = outside.value ? t.map.bounds : roomBounds;
         anchor.x = T.MathUtils.clamp(
           anchor.x + k * (dx * Math.cos(theta) + dz * Math.sin(theta)),
           l,
@@ -258,6 +280,12 @@ onMounted(async () => {
       draw(now, dt, ms);
       const actor = focus && cast.get(focus.id);
       const bed = focus?.asleep ? stage.bed?.center : undefined;
+      const liveSide =
+        props.directing && props.onAir === focus?.id && focus
+          ? t.members.indexOf(focus) % 2 === 0
+            ? -1
+            : 1
+          : 0;
       if (!program) director.reset();
       if (program && actor && focus) {
         const lens = {
@@ -276,6 +304,7 @@ onMounted(async () => {
             moving: !!actor.frame?.moving,
             flat: !!actor.flat,
             bed,
+            liveSide,
             speaking:
               props.speaker === focus.id ||
               (!!recent && ms - recent.at < 4400 * (t.time.rate ?? 1)),
@@ -302,6 +331,13 @@ onMounted(async () => {
         const aim = actor.body.position
           .clone()
           .setY(actor.flat ? flatFocus : 1.02);
+        if (props.directing) {
+          const close = liveSide !== 0;
+          distance = close ? 4.65 : followView.distance;
+          theta = close ? liveSide * 0.23 : followView.theta;
+          pitch = close ? 0.16 : followView.pitch;
+          if (close) aim.y += 0.14;
+        }
         anchor.lerp(aim, first ? 1 : 1 - Math.exp(-6 * dt));
         first = false;
       }
