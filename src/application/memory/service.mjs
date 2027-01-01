@@ -17,6 +17,7 @@ export function characterMemory(
     growth,
     soul,
     onSleep,
+    napSpot,
     zone = () => "UTC",
     awakeSince,
     now = Date.now,
@@ -111,7 +112,15 @@ export function characterMemory(
       growth?.policy,
       { pending: repo.stats(id).pending },
     );
-    return chooseRest(client, profile, load, plan, signal, message);
+    return chooseRest(
+      client,
+      profile,
+      load,
+      plan,
+      signal,
+      message,
+      napSpot?.(id),
+    );
   }
   function recordRest(id, start, until, offline = true) {
     const scheduled = repo.atomic(() => {
@@ -150,7 +159,7 @@ export function characterMemory(
       asleep: false,
     });
   }
-  function sleep(id, minutes) {
+  function sleep(id, minutes, spot) {
     if (sleeping(id)) return;
     sync(id);
     if (!repo.state(id)) return;
@@ -165,8 +174,8 @@ export function characterMemory(
       asleep: true,
     });
     try {
-      Promise.resolve(onSleep?.(id)).catch(() =>
-        console.warn("[sleep] art unavailable", id),
+      Promise.resolve(onSleep?.(id, duration <= 60 ? spot : undefined)).catch(
+        () => console.warn("[sleep] art unavailable", id),
       );
     } catch {
       console.warn("[sleep] art unavailable", id);

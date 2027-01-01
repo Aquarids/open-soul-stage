@@ -124,7 +124,7 @@ export type WorldNotice = {
   show?: import("./fireworks").FireworkShow;
   fact: string;
   room: string;
-  scope: "world" | "local";
+  scope: "world" | "local" | "cast";
   until: number;
   effect?: "fireworks" | "fireflies" | "petals";
 };

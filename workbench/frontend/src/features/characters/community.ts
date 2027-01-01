@@ -84,6 +84,10 @@ export type Town = import("./environment").Environment & {
     startsOn?: string;
     day?: number;
     days?: number;
+    chapterDays?: number;
+    storyDate?: string;
+    channel?: string;
+    milestones?: { id: string; chapter: number; fact: string }[];
     version?: string;
     finished?: boolean;
     busy: boolean;

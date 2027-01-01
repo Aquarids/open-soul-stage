@@ -95,6 +95,9 @@ export function worldDefinition(meta) {
 export function worldRuleContext(info) {
   if (!info) return "";
   return (
+    (info.story
+      ? "realm.story.calendar 是当前演绎的日期，作息、学期与节日参照它。role 是你在这段故事的身份，cast 是同场人物在这段故事的身份。对待当前身份时保留自己的性格和经历，按意愿决定是否参与。只有实际见闻才算经历。"
+      : "") +
     (info.entry === "native"
       ? "你在当前世界长大，以当前身份的故乡和职业为准。"
       : "") +

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorldSwitch from "./WorldSwitch.vue";
+import VoiceInput from "./VoiceInput.vue";
 import MarketDialog from "../../MarketDialog.vue";
 import { defineAsyncComponent } from "vue";
 const SpatialStage = defineAsyncComponent(() => import("./SpatialStage.vue"));
@@ -844,6 +845,8 @@ async function send(
     if (res.status === 409) {
       if (operation || addonButton)
         logStatus((await res.json()).message || "局面已变化。");
+      if (!wake && invitation && !operation && !addonButton)
+        text.value = [message, text.value].filter(Boolean).join(" ");
       if (!wake && !invitation) {
         text.value = message;
         attached.value = file;
@@ -928,7 +931,7 @@ async function send(
         ? "消息已送达，回应暂时中断。"
         : "消息未送达，请重试。";
       if (!accepted && !attached.value) attached.value = file;
-      if (!accepted && !invitation)
+      if (!accepted && (!invitation || (!operation && !addonButton)))
         text.value = [message, text.value].filter(Boolean).join("\n");
     }
   } finally {
@@ -941,6 +944,17 @@ async function send(
     }
     if (!disposed) await scroll();
   }
+}
+function speakInput(line: string) {
+  if (
+    !enabled.value ||
+    !loaded.value ||
+    world.value?.asleep ||
+    world.value?.preparing
+  )
+    return false;
+  void send(false, false, undefined, false, line);
+  return true;
 }
 function replay(m: Message) {
   if (playing.value === m.id) {
@@ -1887,6 +1901,15 @@ const toolbar = computed<BarAction[]>(() =>
             "
             :disabled="!loaded || !enabled"
             maxlength="1200"
+          />
+          <VoiceInput
+            :key="id"
+            :disabled="!loaded || !enabled || !!world?.preparing"
+            :playback="!!playing"
+            :limit="1200"
+            :submit="speakInput"
+            @unlock="sound && unlock()"
+            @draft="text = [text, $event].filter(Boolean).join(' ')"
           />
           <button
             type="submit"

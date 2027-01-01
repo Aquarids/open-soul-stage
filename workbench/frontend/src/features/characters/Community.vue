@@ -38,6 +38,7 @@ import PublicationButton from "./PublicationButton.vue";
 import ActivityTablet from "./Tablet.vue";
 import CardTable from "./CardTable.vue";
 import TownStage from "./TownStage.vue";
+import VoiceInput from "./VoiceInput.vue";
 import ActionHistory from "./ActionHistory.vue";
 import { activityText } from "./dailyMotion";
 import LifeStatus from "./LifeStatus.vue";
@@ -213,7 +214,7 @@ const bulletin = computed(() =>
     .reverse()
     .find(
       (e) =>
-        e.scope === "world" ||
+        e.scope !== "local" ||
         e.room ===
           (mode.value === "跟随居民" ? me.value?.room : district.value),
     ),
@@ -515,9 +516,9 @@ async function request(cmd?: Record<string, unknown>) {
     if (cmd) pending.value = false;
   }
 }
-async function post() {
-  const t = text.value.trim();
-  if (
+async function post(spoken?: string) {
+  const t = spoken ?? text.value.trim();
+  const sent = !!(
     t &&
     canChat.value &&
     (broadcast.value || (listener.value && channel.value)) &&
@@ -527,10 +528,10 @@ async function post() {
       channel: broadcast.value ? "world" : "local",
       room: broadcast.value ? "@world" : channel.value,
       text: t,
-    })) &&
-    text.value.trim() === t
-  )
-    text.value = "";
+    }))
+  );
+  if (sent && !spoken && text.value.trim() === t) text.value = "";
+  return sent;
 }
 const crossInvite = ref(false);
 const candidates = computed(() =>
@@ -692,7 +693,14 @@ onBeforeUnmount(() => {
       :key="bulletin.until"
     >
       <summary>
-        {{ bulletin.scope === "world" ? "小镇公告" : "附近动态" }} ·
+        {{
+          bulletin.scope === "world"
+            ? "小镇公告"
+            : bulletin.scope === "cast"
+              ? town?.narrative.channel
+              : "附近动态"
+        }}
+        ·
         {{ bulletin.fact }}
       </summary>
       <p>{{ bulletin.fact }}</p>
@@ -725,7 +733,7 @@ onBeforeUnmount(() => {
         <b v-if="speaker">{{ name(speaker) }}　</b>{{ subtitle }}
       </p>
       <p v-if="replyStatus" role="status">{{ replyStatus }}</p>
-      <form @submit.prevent="post" aria-label="世界对话">
+      <form @submit.prevent="post()" aria-label="世界对话">
         <select
           aria-label="对话频道"
           :disabled="!town.members.length"
@@ -787,6 +795,22 @@ onBeforeUnmount(() => {
           世界频道
         </button>
         <template v-else>
+          <VoiceInput
+            :key="
+              town.universe.current.saveId +
+              '/' +
+              (broadcast ? '@world' : channel)
+            "
+            :disabled="!canChat"
+            :playback="!!speaker"
+            :limit="300"
+            :submit="post"
+            @unlock="
+              unlock();
+              pinDistrict();
+            "
+            @draft="text = [text, $event].filter(Boolean).join(' ')"
+          />
           <button
             type="button"
             aria-label="最近对话"
@@ -1614,6 +1638,25 @@ form .chat-link {
   padding: 8px 12px;
   white-space: nowrap;
   color: var(--accent);
+}
+@media (max-width: 500px) {
+  .bottom form {
+    gap: 2px;
+  }
+  .bottom form select {
+    max-width: 29%;
+    font-size: 12px;
+    padding-left: 4px;
+    padding-right: 22px;
+    background-position: right 4px center;
+  }
+  .bottom form button {
+    padding: 7px;
+    margin-right: 2px;
+  }
+  .bottom form input {
+    padding-inline: 3px;
+  }
 }
 .recent-chat {
   max-height: min(32vh, 320px);

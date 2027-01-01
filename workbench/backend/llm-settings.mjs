@@ -30,6 +30,8 @@ import {
   deepSeekEfforts,
 } from "../../src/adapters/models/deepseek.mjs";
 
+const reactionTokenBudget = 384;
+
 function normalizeUrl(value) {
   const url = new URL(value);
   if (
@@ -174,7 +176,7 @@ function parse(input, current, slot) {
     effort: slot === "reflex" ? "low" : effort,
     reasoningFormat,
     temperature,
-    maxTokens: slot === "reflex" ? 128 : maxTokens,
+    maxTokens: slot === "reflex" ? reactionTokenBudget : maxTokens,
     timeout,
   };
 }
@@ -511,7 +513,7 @@ export function modelService(file, slot, env = {}, primary) {
               ...current,
               thinking: false,
               effort: "low",
-              maxTokens: 128,
+              maxTokens: reactionTokenBudget,
               timeout: Math.min(4, current.timeout),
             }),
           )

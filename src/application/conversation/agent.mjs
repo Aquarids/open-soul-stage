@@ -6,6 +6,7 @@ import { groundDecision, groundWardrobe } from "./grounding.mjs";
 import {
   localImpression,
   attentionCue,
+  topicFeeling,
 } from "../../modules/behavior/familiarity.mjs";
 import { skills as coreSkills } from "../../skills/conversation/index.mjs";
 import { characterTools } from "../../modules/workshop/discovery.mjs";
@@ -379,7 +380,21 @@ export async function stepAgent(
       outfit: worn(catalog),
     };
     if (world?.place) here.visibleToUser = !world.viewer && !here.stage?.away;
-    here.attention = attentionCue(affect, profile, here);
+    const now = world?.clock?.now ?? Date.now();
+    const topic =
+      !freshStart &&
+      !event.live &&
+      event.message &&
+      topicFeeling(
+        event.message,
+        history
+          .filter((r) => r.role === "assistant" && r.content_type === "text")
+          .map((r) => ({ text: r.content, at: r.created_at, shared: true })),
+        now,
+        profile,
+        [profile.identity?.name],
+      );
+    here.attention = attentionCue(affect, profile, here, now, topic);
     ctx.here = here;
     ctx.timeZone = world?.clock?.zone ?? event.timeZone;
     ctx.sense =

@@ -1,3 +1,4 @@
+import { eventSchedule } from "../../src/modules/world/story-calendar.mjs";
 import { perceive } from "../../src/modules/behavior/affect.mjs";
 import { lifeExtensions } from "../../src/modules/workshop/life.mjs";
 import { townLayout, buildTown } from "../../src/modules/world/town.mjs";
@@ -195,6 +196,33 @@ export function communityApi({
     }
     try {
       if (req.method === "GET") {
+        if (url.searchParams.has("story")) {
+          const entry = worlds
+            .stories()
+            .find((r) => r.id === url.searchParams.get("story"));
+          if (!entry) return send({}, 404);
+          const {
+            premise,
+            outline,
+            chapterDays = 1,
+            days,
+            setting,
+            calendar,
+          } = entry.story;
+          const schedule = eventSchedule(entry.story).map((e) => ({
+            ...e,
+            place: catalog.resolve(e.room)?.title ?? e.room,
+          }));
+          return send({
+            premise,
+            outline: outline ?? [],
+            chapterDays,
+            days,
+            setting,
+            calendar,
+            schedule,
+          });
+        }
         if (url.searchParams.has("records")) {
           const actor = url.searchParams.get("records");
           if (

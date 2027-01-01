@@ -32,6 +32,8 @@ import {
 import TownStage from "./TownStage.vue";
 import Residents from "./Residents.vue";
 import { useVoice } from "./voice";
+import VoiceInput from "./VoiceInput.vue";
+const microphone = ref<InstanceType<typeof VoiceInput>>();
 import { useLiveCamera } from "./liveCamera";
 import { liveOverlay } from "./liveOverlay";
 import { deviceZone } from "./environment";
@@ -199,7 +201,10 @@ async function request(op?: string, extra: Record<string, unknown> = {}) {
   if (op === "start" && result.id) source.value = result.id;
   if (seq < received && (!op || op === "pulse" || op === "ack")) return;
   received = Math.max(received, seq);
-  if (state.value.active && !result.active) previous.value = state.value;
+  if (state.value.active && !result.active) {
+    previous.value = state.value;
+    microphone.value?.cancel();
+  }
   state.value = result;
   if (result.active) {
     live.value = result.mode === "broadcast";
@@ -331,13 +336,15 @@ async function poll() {
   }
 }
 async function run(task: () => Promise<void>) {
-  if (pending.value) return;
+  if (pending.value) return false;
   error.value = "";
   pending.value = true;
   try {
     await task();
+    return true;
   } catch (e) {
     error.value = message(e);
+    return false;
   } finally {
     pending.value = false;
   }
@@ -393,6 +400,7 @@ async function toggleLink() {
   }
 }
 function stop() {
+  microphone.value?.cancel();
   recording?.();
   recording = undefined;
   voice.stop();
@@ -401,14 +409,15 @@ function stop() {
     source.value = "";
   });
 }
-function sendHost() {
-  const text = hostText.value.trim();
-  if (!text || !canControl.value || pushing.value || linking.value) return;
+async function sendHost(spoken?: string) {
+  const text = spoken ?? hostText.value.trim();
+  if (!text || !canControl.value || pushing.value || linking.value)
+    return false;
   voice.unlock();
-  void run(async () => {
+  return run(async () => {
     await openStudio();
     await request("host", { text });
-    if (hostText.value.trim() === text) hostText.value = "";
+    if (!spoken && hostText.value.trim() === text) hostText.value = "";
   });
 }
 function saveAnnouncement(text: string) {
@@ -713,7 +722,7 @@ onBeforeUnmount(() => {
             >发言时切到说话的人，停顿时切回同框或跟拍正在行动的角色。</small
           >
         </section>
-        <form class="host-chat" @submit.prevent="sendHost">
+        <form class="host-chat" @submit.prevent="sendHost()">
           <div class="host-input">
             <label for="host-speech">主播</label>
             <input
@@ -724,10 +733,22 @@ onBeforeUnmount(() => {
               placeholder="对全体说话，@名字 可点名"
               :disabled="!canControl"
             />
+            <VoiceInput
+              ref="microphone"
+              live
+              :key="mode + '/' + preview.join(',')"
+              :disabled="!canControl || (!active && !canStart)"
+              :playback="!!voice.playing.value"
+              :limit="80"
+              :submit="sendHost"
+              @unlock="voice.unlock()"
+              @draft="hostText = [hostText, $event].filter(Boolean).join(' ')"
+            />
             <button
               class="primary"
               type="submit"
               :disabled="
+                hostText.length > 80 ||
                 !hostText.trim() ||
                 !canControl ||
                 pending ||
@@ -742,8 +763,8 @@ onBeforeUnmount(() => {
           <small>
             {{
               active
-                ? "发言会显示在画面右侧的「直播消息」中。"
-                : "发送时启动本地导播，不会自动推流。"
+                ? "发言显示在「直播消息」中，麦克风只发送转写文字。"
+                : "发送时启动本地导播，不会自动推流。语音转成文字发送。"
             }}
             <span v-if="state.hostPending"
               >排队中 {{ state.hostPending }} 条</span

@@ -15,10 +15,70 @@ const mode = ref(state.value.mode),
 const selected = computed(() =>
   state.value.options.find((s) => s.id === id.value),
 );
+const synopsis = ref<{
+  premise: string;
+  outline: string[];
+  chapterDays: number;
+  days: number;
+  setting?: string;
+  calendar?: { start: string };
+  schedule: {
+    id: string;
+    chapter: number;
+    when: string;
+    title: string;
+    place: string;
+    brief: string;
+  }[];
+}>();
+function chapterLabel(index: number) {
+  const book = synopsis.value!;
+  if (book.calendar)
+    return (
+      ((Number(book.calendar.start.slice(0, 2)) - 1 + index) % 12) + 1 + " 月"
+    );
+  if (book.chapterDays === 1) return "第 " + (index + 1) + " 天";
+  const first = index * book.chapterDays + 1;
+  const last = Math.min(book.days, (index + 1) * book.chapterDays);
+  return "第 " + (index + 1) + " 章 · 第 " + first + "–" + last + " 天";
+}
+const synopsisError = ref("");
+const edition = computed(() =>
+  [props.town.universe.current.saveId, id.value, selected.value?.version].join(
+    "/",
+  ),
+);
+watch(edition, () => {
+  synopsis.value = undefined;
+  synopsisError.value = "";
+});
+async function readStory(e: Event) {
+  if (
+    !(e.target as HTMLDetailsElement).open ||
+    !selected.value ||
+    synopsis.value
+  )
+    return;
+  const request = edition.value;
+  try {
+    synopsisError.value = "";
+    const response = await fetch(
+      "/api/community?story=" + encodeURIComponent(id.value),
+    );
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (edition.value === request) synopsis.value = data;
+  } catch {
+    if (edition.value === request)
+      synopsisError.value = "故事暂时无法读取，请重新展开。";
+  }
+}
 const changing = computed(
   () =>
     mode.value !== state.value.mode ||
-    (mode.value === "story" && id.value !== state.value.id),
+    (mode.value === "story" &&
+      (id.value !== state.value.id ||
+        selected.value?.version !== state.value.version)),
 );
 const reopen = computed(() => !changing.value && !!state.value.finished);
 const current = computed(() => state.value.name ?? modes[state.value.mode]);
@@ -69,6 +129,12 @@ function submit() {
         }}<template v-if="state.startsOn && state.day === 0">
           · {{ state.startsOn }} 开始</template
         ><template v-else-if="state.days">
+          <template v-if="state.chapterDays && state.day">
+            · 第 {{ Math.ceil(state.day / state.chapterDays) }} 章</template
+          >
+          <template v-if="state.storyDate">
+            · 故事日期 {{ state.storyDate }}</template
+          >
           · 第 {{ state.day }} / {{ state.days }} 天 · v{{
             state.version
           }}</template
@@ -88,6 +154,33 @@ function submit() {
           </option>
         </select>
         <small>{{ selected?.description ?? "当前世界还没有安装故事。" }}</small>
+        <details v-if="selected" :key="edition" @toggle="readStory">
+          <summary>世界观与故事大纲</summary>
+          <small v-if="!synopsis">{{ synopsisError || "读取中…" }}</small>
+          <div v-else class="synopsis">
+            <p v-if="synopsis.setting">{{ synopsis.setting }}</p>
+            <p>{{ synopsis.premise }}</p>
+            <details v-for="(chapter, index) in synopsis.outline" :key="index">
+              <summary>
+                {{ chapterLabel(index) }} ·
+                {{
+                  synopsis.schedule.length ? "背景与事件窗口" : "含可能的走向"
+                }}
+              </summary>
+              <p>{{ chapter }}</p>
+              <article
+                v-for="e in synopsis.schedule.filter(
+                  (v) => v.chapter === index + 1,
+                )"
+                :key="e.id"
+              >
+                <strong>{{ e.title }}</strong>
+                <time>{{ e.when }} · {{ e.place }}</time>
+                <p>{{ e.brief }}</p>
+              </article>
+            </details>
+          </div>
+        </details>
       </template>
       <button class="btn" @click="emit('browse')">
         <Store :size="15" />从市场导入故事
@@ -126,6 +219,12 @@ function submit() {
         }}
       </button>
       <small v-if="state.error" role="status">{{ state.error }}</small>
+      <details v-if="state.milestones?.length">
+        <summary>关键转折 · {{ state.milestones.length }}</summary>
+        <p v-for="entry in state.milestones" :key="entry.id">
+          <time>第 {{ entry.chapter }} 章</time>{{ entry.fact }}
+        </p>
+      </details>
       <details v-if="state.history.length">
         <summary>已经发生的事</summary>
         <p v-for="(e, i) in [...state.history].reverse()" :key="e.at + '-' + i">
@@ -160,6 +259,32 @@ function submit() {
 }
 summary {
   cursor: pointer;
+}
+.synopsis {
+  max-height: 42vh;
+  overflow: auto;
+  padding-right: 7px;
+}
+.synopsis p {
+  white-space: pre-line;
+  line-height: 1.85;
+}
+.synopsis article {
+  margin: 12px 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+}
+.synopsis article time {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.synopsis article p {
+  margin-top: 4px;
+}
+.synopsis details {
+  margin-top: 12px;
+  color: var(--accent);
 }
 .story > summary {
   display: flex;

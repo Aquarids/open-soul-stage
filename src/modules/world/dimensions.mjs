@@ -638,8 +638,8 @@ CREATE TABLE IF NOT EXISTS world_forms(owner TEXT PRIMARY KEY REFERENCES profile
         rooms(id).find((r) => r.id === data(id).location)?.room
       );
     },
-    rest(id) {
-      if (town?.rest(id)) return;
+    rest(id, spot) {
+      if (town?.rest(id, spot)) return;
       const bed = rooms(id).find((r) => r.room === "bedroom");
       if (bed && get(id)) {
         const prior = data(id);
@@ -735,8 +735,8 @@ export function splitWorld(world, space, worlds) {
     else delete rooms[key];
     worlds.saveShared();
   };
-  world.restAtHome = (id) => {
-    space.rest(id);
+  world.startRest = (id, spot) => {
+    space.rest(id, spot);
     if (!space.residency(id) && flatMove && space.has2(id))
       flatMove(id, "bedroom");
   };
@@ -867,7 +867,7 @@ export function splitWorld(world, space, worlds) {
           state.lightKey = lightKey(id, state);
           state.lightsOff = !!worlds.shared.lightsOff?.[state.lightKey];
         }
-        state.realm = worlds.context();
+        state.realm = worlds.context(id);
         if (state.form === "2d") {
           const key = space.get(id)?.family || id;
           state.characterId = key;

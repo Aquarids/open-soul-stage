@@ -108,6 +108,7 @@ export function absenceRequest(
     personality: profile?.personality,
     interests: profile?.life?.interests,
     setting: realm.setting,
+    story:realm.story,
     rules: realm.rules,
     weather,
     zone,
@@ -563,7 +564,7 @@ export function offlineLife({
     const from = Math.max(base.at, dialogue),
       tz = zone(),
       epoch = m.epoch,
-      realm = worlds.context();
+      realm = worlds.context(m.id);
     if (to - from < minute) return 0;
     const options = routines(
       m,

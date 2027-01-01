@@ -142,6 +142,10 @@ try {
           icon,
           identity: localSign ? null : process.env.CSC_NAME,
           category: "public.app-category.entertainment",
+          extendInfo: {
+            NSMicrophoneUsageDescription:
+              "按住说话或开启自由麦时，将你的语音转为聊天文字。",
+          },
           artifactName: "SoulStage-${version}-mac-${arch}.${ext}",
         },
         win: { icon },

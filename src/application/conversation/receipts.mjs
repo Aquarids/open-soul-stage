@@ -6,7 +6,7 @@ export function commitSleep(id, decision, services, queued) {
   const memory = services.memory;
   try {
     if (!memory?.sleeping(id)) {
-      const task = memory?.sleep(id, decision.sleepFor);
+      const task = memory?.sleep(id, decision.sleepFor, decision.restSpot);
       Promise.resolve(task).catch(() =>
         console.warn("[memory-error]", id, "organize"),
       );

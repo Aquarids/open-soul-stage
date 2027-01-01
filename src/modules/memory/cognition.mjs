@@ -1,5 +1,5 @@
 import { localDay } from "../behavior/life.mjs";
-import { tool, int, str } from "../../adapters/models/tools.mjs";
+import { tool, int, str, bool } from "../../adapters/models/tools.mjs";
 
 function defaultFatigue(input) {
   const { awakeMinutes, events, characters, recentSpeech, actions, stress } =
@@ -86,19 +86,30 @@ export function scheduleRest(
   };
 }
 
-const restTool = tool(
-  "take_rest",
-  "选择现在入睡的时长。可简短告别，也可安静休息。",
-  {
-    minutes: { ...int, minimum: 15, maximum: 1440 },
-    farewell: str,
-  },
-  ["minutes"],
-);
+const restTool = (spot) =>
+  tool(
+    "take_rest",
+    "选择现在入睡的时长。可简短告别，也可安静休息。",
+    {
+      minutes: { ...int, minimum: 15, maximum: 1440 },
+      farewell: str,
+      ...(spot ? { restHere: bool } : {}),
+    },
+    ["minutes"],
+  );
 
-export async function chooseRest(client, profile, load, plan, signal, message) {
+export async function chooseRest(
+  client,
+  profile,
+  load,
+  plan,
+  signal,
+  message,
+  spot,
+) {
   let minutes = plan.minutes,
-    speech;
+    speech,
+    restSpot;
   if (client) {
     try {
       const [call] = await client.tools(
@@ -106,7 +117,10 @@ export async function chooseRest(client, profile, load, plan, signal, message) {
           {
             role: "system",
             content:
-              "你已很疲倦，现在要休息。按性格和当地时间决定小睡或长睡，只调用 take_rest。若有人正和你说话，可简短自然地收尾。独处可不说话。不要提及系统、数值或工具。",
+              "你已很疲倦，现在要休息。按性格和当地时间决定小睡或长睡，只调用 take_rest。默认回家就寝。若有人正和你说话，可简短自然地收尾。独处可不说话。不要提及系统、数值或工具。" +
+              (spot
+                ? "你当前的座位可供短休。可选 restHere=true 在此小睡 15 到 60 分钟，或回家就寝。告别应与自己的决定一致。"
+                : ""),
           },
           {
             role: "user",
@@ -116,11 +130,12 @@ export async function chooseRest(client, profile, load, plan, signal, message) {
               hour: plan.hour,
               awakeMinutes: load.awakeMinutes,
               suggestedMinutes: plan.minutes,
+              seat: spot?.name,
               heard: message?.slice(-240),
             }),
           },
         ],
-        [restTool],
+        [restTool(spot)],
         AbortSignal.any([signal, AbortSignal.timeout(12000)]),
       );
       if (
@@ -130,6 +145,7 @@ export async function chooseRest(client, profile, load, plan, signal, message) {
         call.args.minutes <= 1440
       ) {
         minutes = call.args.minutes;
+        if (call.args.restHere === true && minutes <= 60) restSpot = spot;
         if (typeof call.args.farewell === "string")
           speech = call.args.farewell.trim().slice(0, 100);
       }
@@ -141,6 +157,7 @@ export async function chooseRest(client, profile, load, plan, signal, message) {
   signal.throwIfAborted();
   return {
     forcedRest: true,
+    restSpot,
     sleepFor: minutes,
     speech,
     action: "idle",

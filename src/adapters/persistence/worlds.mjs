@@ -1,3 +1,4 @@
+import { storyTime } from "../../modules/world/story-calendar.mjs";
 import { normalWorldId } from "../../modules/world/world-pack.mjs";
 import { validZone } from "../../modules/world/clock.mjs";
 
@@ -274,16 +275,54 @@ export function worldStore(db) {
     if (id === normalWorldId) return base;
     throw Error("请先安装对应的世界包");
   }
-  function context() {
+  let familyFor;
+  function roleContext(owner) {
+    const s = shared.narrative,
+      script = s?.script;
+    if (
+      !script ||
+      s.finished ||
+      (!script.setting && !script.roles && !script.calendar)
+    )
+      return;
+    const time = storyTime(
+      s,
+      now(),
+      shared.timeZone ?? deviceZone ?? systemZone,
+    );
+    if (time.day < 1 || time.day > script.days) return;
+    const calendar = {
+      day: time.day,
+      date: time.storyDate,
+      weekday: time.weekday,
+      holiday: time.holiday,
+      time: time.time,
+    };
+    if (!owner || !script.roles || !shared.members.some((m) => m.id === owner))
+      return { calendar };
+    familyFor ??= db.prepare("SELECT family FROM world_forms WHERE owner=?");
+    const cast = shared.members.flatMap((m) => {
+      const role = script.roles[familyFor.get(m.id)?.family];
+      return role ? [{ id: m.id, name: m.name, role }] : [];
+    });
+    return {
+      calendar,
+      role: cast.find((m) => m.id === owner)?.role,
+      cast: cast.map(({ name, role }) => ({ name, role })),
+    };
+  }
+  function context(owner) {
     const { id: saveId, worldId, name: saveName } = current.get();
     const { name, world } = pack(worldId);
     const { setting, rules, entry, disabledSkills, blockedActions } = world;
+    const story = roleContext(owner);
     return {
       id: worldId,
       name,
       saveId,
       saveName,
-      setting,
+      setting: story ? (shared.narrative.script.setting ?? setting) : setting,
+      story,
       rules,
       entry,
       disabledSkills,

@@ -335,6 +335,8 @@ export function supplies({
             category: kind,
             remaining,
             content,
+            length: content?.length ?? 0,
+            truncated: false,
             stage,
             condition,
           })),

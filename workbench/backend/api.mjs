@@ -48,6 +48,7 @@ import { worldApi } from "./world.mjs";
 import { actorStudio } from "../../src/application/conversation/studio.mjs";
 import { studioApi } from "./studio.mjs";
 import { musicLibrary } from "./music-library.mjs";
+import { voiceInputApi } from "./voice-input.mjs";
 import { characterVoice } from "./character-voice.mjs";
 import { generalSettings } from "./general-settings.mjs";
 import { portion } from "../../src/modules/world/inventory.mjs";
@@ -170,7 +171,8 @@ export function workbenchApi(file, env) {
     awakeSince: (id) =>
       worlds.shared.members?.find((m) => m.id === id)?.life?.awake,
     growth,
-    onSleep: (id) => {
+    napSpot: (id) => community.town.napSpot(id),
+    onSleep: (id, spot) => {
       const s = growth.workshop.sessions.snapshot(id);
       if (s && !s.unavailable && !s.paused && !s.winner)
         growth.workshop.sessions.apply(id, 2, {
@@ -179,7 +181,7 @@ export function workbenchApi(file, env) {
         });
       continuous.set(id, false);
       world.stopWalk(id);
-      world.restAtHome(id);
+      world.startRest(id, spot);
       if (space.mode(id) === "2d") return beds.prepare(id);
     },
     settings: settings.values,
@@ -412,6 +414,7 @@ export function workbenchApi(file, env) {
     memoryApi(memory, store, world),
     sight.api,
     hearing.api,
+    voiceInputApi(hearing),
     watch.api,
     studioApi(studio, store, dressing),
     settings.api,
