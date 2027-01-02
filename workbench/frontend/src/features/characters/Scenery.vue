@@ -27,6 +27,7 @@ import {
 } from "../../../../../src/modules/world/spatial.mjs";
 import { modelBox } from "../../../../../src/modules/avatar/motion/model-space.mjs";
 import { photoSize, type PaintActor } from "./photo";
+import type { VideoFrameSink } from "./videoRecording";
 import { paintNature } from "./nature";
 import {
   inFront,
@@ -41,6 +42,8 @@ const props = defineProps<{
   world: World;
   url: string;
   quiet: boolean;
+  recordFrame?: VideoFrameSink;
+  paintActor?: PaintActor;
   foreground?: HTMLCanvasElement;
   foot: () => { x: number; y: number } | undefined;
 }>();
@@ -504,7 +507,7 @@ function illuminate(
 function compose(paint?: PaintActor) {
   const bg = photo.value,
     layer = canvas.value,
-    { w, h, x, y, iw, ih } = viewport;
+    { w, h } = viewport;
   if (
     !bg?.complete ||
     !bg.naturalWidth ||
@@ -523,6 +526,16 @@ function compose(paint?: PaintActor) {
   }
   const ctx = out.getContext("2d")!;
   ctx.scale(out.width / w, out.height / h);
+  paintLayers(ctx, bg, layer, paint);
+  return out;
+}
+function paintLayers(
+  ctx: CanvasRenderingContext2D,
+  bg: HTMLImageElement,
+  layer: HTMLCanvasElement,
+  paint?: PaintActor,
+) {
+  const { w, h, x, y, iw, ih } = viewport;
   if (paint && iw < w) {
     const zoom = Math.max(w / bg.naturalWidth, h / bg.naturalHeight) * 1.08;
     const bw = bg.naturalWidth * zoom,
@@ -540,7 +553,8 @@ function compose(paint?: PaintActor) {
     if (props.world.lightsOff) {
       ctx.save();
       ctx.filter = "brightness(0.46) saturate(0.76)";
-      ctx.drawImage(out, 0, 0, w, h);
+      ctx.resetTransform();
+      ctx.drawImage(ctx.canvas, 0, 0);
       ctx.restore();
     }
     if (!props.world.asleep) paint(ctx, layer.getBoundingClientRect());
@@ -551,7 +565,6 @@ function compose(paint?: PaintActor) {
     !props.world.asleep
   )
     ctx.drawImage(props.foreground, 0, 0, w, h);
-  return out;
 }
 function sample(kind: "sight" | "hearing") {
   if (kind === "hearing") return audio.sample();
@@ -691,6 +704,16 @@ function draw(time: number) {
       particles(c, place.ambient, t);
     if (fx) particles(c, fx, t);
   }
+  const bg = photo.value;
+  if (
+    props.recordFrame &&
+    bg?.complete &&
+    bg.naturalWidth &&
+    bg.currentSrc === new URL(background.value, document.baseURI).href
+  )
+    props.recordFrame(w, h, (ctx) =>
+      paintLayers(ctx, bg, c.canvas, props.paintActor),
+    );
 }
 function sound() {
   audio.set(

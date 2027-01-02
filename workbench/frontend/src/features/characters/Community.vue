@@ -34,6 +34,8 @@ import type { Kind } from "../../marketTypes";
 import { useVoice } from "./voice";
 import { usePhoto } from "./photo";
 import PhotoPrint from "./PhotoPrint.vue";
+import RecordingButton from "./RecordingButton.vue";
+import type { VideoFrameSink } from "./videoRecording";
 import PublicationButton from "./PublicationButton.vue";
 import ActivityTablet from "./Tablet.vue";
 import CardTable from "./CardTable.vue";
@@ -100,6 +102,7 @@ const tabs = [
   { label: "世界日志", icon: Logs },
   { label: "世界设置", icon: Settings2 },
 ];
+const recordFrame = shallowRef<VideoFrameSink>();
 const voice = useVoice("/api/community"),
   sound = ref(localStorage.getItem("townMuted") !== "1"),
   speaker = ref(""),
@@ -593,6 +596,7 @@ onBeforeUnmount(() => {
       v-if="town"
       ref="stage"
       :quiet="!sound"
+      :record-frame="recordFrame"
       :key="
         [
           view,
@@ -668,6 +672,12 @@ onBeforeUnmount(() => {
       >
         <Camera :size="17" />拍照
       </button>
+      <RecordingButton
+        v-model:frame="recordFrame"
+        label="世界"
+        :audio="voice.stream"
+        :subtitle="speaker ? name(speaker) + '　' + subtitle : subtitle"
+      />
       <button v-if="town.table" @click="minimized = !minimized">
         {{ minimized ? "返回牌桌" : "收起牌桌" }}
       </button>

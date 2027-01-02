@@ -1,5 +1,9 @@
 import { monoWav } from "./pcm";
+import { inject } from "vue";
+import { sceneAudio } from "./voice";
+
 export function rainSound() {
+  const audioBus = inject(sceneAudio)!;
   let ctx: AudioContext | undefined,
     rumble: GainNode,
     level: GainNode,
@@ -33,7 +37,8 @@ export function rainSound() {
     if (quiet) return;
     try {
       if (!ctx) {
-        ctx = new AudioContext();
+        const { context, bus } = audioBus();
+        ctx = context;
         const rate = ctx.sampleRate,
           b = ctx.createBuffer(2, rate * 7, rate);
         for (let i = 0; i < 2; i++) {
@@ -60,10 +65,10 @@ export function rainSound() {
         filter.Q.value = 0.25;
         rumble = ctx.createGain();
         rumble.gain.value = 0;
-        rumble.connect(ctx.destination);
+        rumble.connect(bus);
         level = ctx.createGain();
         level.gain.value = 0;
-        source.connect(filter).connect(level).connect(ctx.destination);
+        source.connect(filter).connect(level).connect(bus);
         started = ctx.currentTime;
         source.start();
         update();
@@ -139,7 +144,10 @@ export function rainSound() {
       update();
     },
     close() {
-      void ctx?.close();
+      if (!ctx) return;
+      source.stop();
+      level.disconnect();
+      rumble.disconnect();
       ctx = undefined;
     },
   };

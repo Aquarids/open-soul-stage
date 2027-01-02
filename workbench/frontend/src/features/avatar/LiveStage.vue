@@ -260,7 +260,6 @@ function perform(name: string, clip?: CustomClip) {
   take.value++;
 }
 let photoFrame: (() => HTMLCanvasElement) | undefined;
-defineExpose({ perform, present, settled, photo: () => photoFrame?.() });
 
 const pose = ref("自动");
 const guides = ref(false);
@@ -275,6 +274,7 @@ const host = ref<HTMLElement>();
 const error = ref(""),
   ready = ref(false),
   motions = ref<string[]>([]);
+defineExpose({ perform, present, settled, ready, photo: () => photoFrame?.() });
 let disposed = false;
 let dispose = () => {};
 let play: (name: string) => void = () => {};
@@ -871,7 +871,14 @@ onMounted(async () => {
       return app.canvas as HTMLCanvasElement;
     };
     host.value!.appendChild(app.canvas);
-    if (props.spatialHeading) emit("surface", app.canvas as HTMLCanvasElement);
+    if (props.spatialHeading)
+      app.ticker.addOnce(
+        () => {
+          if (!disposed) emit("surface", app.canvas as HTMLCanvasElement);
+        },
+        undefined,
+        UPDATE_PRIORITY.LOW - 1,
+      );
     const groups = model.internalModel?.motionManager.definitions ?? {};
     motions.value = Object.keys(groups)
       .filter((k) => k && k.toLowerCase() !== "idle")

@@ -1,4 +1,8 @@
-import { onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, provide, ref, type InjectionKey } from "vue";
+
+export const sceneAudio: InjectionKey<
+  () => { context: AudioContext; bus: GainNode }
+> = Symbol("sceneAudio");
 
 export function useVoice(path: string) {
   const lips = ref(0),
@@ -6,13 +10,25 @@ export function useVoice(path: string) {
   let context: AudioContext | undefined,
     source: AudioBufferSourceNode | undefined,
     analyser: AnalyserNode | undefined;
+  let bus: GainNode | undefined;
   let output: MediaStreamAudioDestinationNode | undefined;
-  function stream() {
+  let speaker: MediaElementAudioSourceNode | undefined;
+  function audioBus() {
     unlock();
+    if (!context || !bus) throw Error("当前环境无法打开音频。");
+    return { context, bus };
+  }
+  provide(sceneAudio, audioBus);
+  function stream(player?: HTMLAudioElement) {
+    const { context, bus } = audioBus();
+    if (player && !speaker) {
+      speaker = context.createMediaElementSource(player);
+      speaker.connect(bus);
+    }
     if (!output) {
-      output = context!.createMediaStreamDestination();
-      analyser?.connect(output);
-      const silence = context!.createConstantSource();
+      output = context.createMediaStreamDestination();
+      bus.connect(output);
+      const silence = context.createConstantSource();
       silence.offset.value = 0;
       silence.connect(output);
       silence.start();
@@ -24,6 +40,10 @@ export function useVoice(path: string) {
   function unlock() {
     try {
       context ??= new AudioContext();
+      if (!bus) {
+        bus = context.createGain();
+        bus.connect(context.destination);
+      }
       if (context.state !== "running") void context.resume().catch(() => {});
     } catch {}
   }
@@ -64,8 +84,7 @@ export function useVoice(path: string) {
     meter.fftSize = 1024;
     const samples = new Float32Array(meter.fftSize);
     source.connect(meter);
-    meter.connect(audio.destination);
-    if (output) meter.connect(output);
+    meter.connect(bus!);
     source.onended = () => {
       if (n === ticket) stop();
     };

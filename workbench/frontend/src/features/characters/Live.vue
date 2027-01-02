@@ -31,6 +31,7 @@ import {
 } from "lucide-vue-next";
 import TownStage from "./TownStage.vue";
 import ThinkingInterval from "./ThinkingInterval.vue";
+import RecordingButton from "./RecordingButton.vue";
 import StorySettings from "./StorySettings.vue";
 import Residents from "./Residents.vue";
 import { useVoice } from "./voice";
@@ -81,6 +82,7 @@ const form = ref({
   value: 1,
   quantity: 1,
 });
+const clip = ref<InstanceType<typeof RecordingButton>>();
 const canvas = ref<HTMLCanvasElement>(),
   voice = useVoice("/api/live");
 const current = shallowRef<Line>(),
@@ -94,6 +96,12 @@ const active = computed(() => state.value.active),
   preview = computed(() =>
     ids.value.filter((id) => town.value?.members.some((m) => m.id === id)),
   );
+watch(
+  () => preview.value.length,
+  (count) => {
+    if (!count) void clip.value?.stop();
+  },
+);
 const scene = computed(() => {
   const t = town.value;
   if (!t) return;
@@ -182,7 +190,7 @@ const mediaAvailable =
 let closed = false,
   timer = 0,
   refresh = 0,
-  recording: ReturnType<typeof broadcast> | undefined,
+  stopBroadcast: ReturnType<typeof broadcast> | undefined,
   playing = "",
   serial = 0,
   received = 0,
@@ -216,9 +224,9 @@ async function request(op?: string, extra: Record<string, unknown> = {}) {
       halfLife.value = result.halfLife ?? 30;
     }
   }
-  if (!result.pushing && recording && !pushing.value) {
-    recording();
-    recording = undefined;
+  if (!result.pushing && stopBroadcast && !pushing.value) {
+    stopBroadcast();
+    stopBroadcast = undefined;
   }
   if (!result.playing && playing) {
     playing = "";
@@ -402,8 +410,8 @@ async function toggleLink() {
 }
 function stop() {
   microphone.value?.cancel();
-  recording?.();
-  recording = undefined;
+  stopBroadcast?.();
+  stopBroadcast = undefined;
   voice.stop();
   void run(async () => {
     await request("stop");
@@ -480,9 +488,9 @@ async function togglePush() {
   error.value = "";
   let id: string | undefined;
   try {
-    if (recording || state.value.pushing) {
-      await recording?.(true);
-      recording = undefined;
+    if (stopBroadcast || state.value.pushing) {
+      await stopBroadcast?.(true);
+      stopBroadcast = undefined;
       await request("unpush");
       return;
     }
@@ -493,9 +501,9 @@ async function togglePush() {
     await request("push", { address: address.value, key: key.value });
     if (closed || session() !== id || !canvas.value) return;
     if (!state.value.pushing) throw Error("推流启动失败，请检查直播设置。");
-    recording = broadcast(canvas.value, stream, id, () => {
+    stopBroadcast = broadcast(canvas.value, stream, id, () => {
       error.value = "视频传输中断，请检查上传带宽。";
-      recording = undefined;
+      stopBroadcast = undefined;
       if (session() === id) void request("unpush").catch(() => {});
     });
   } catch (e) {
@@ -518,7 +526,7 @@ function leave() {
   if (closed) return;
   closed = true;
   clearTimeout(timer);
-  recording?.();
+  stopBroadcast?.();
   voice.stop();
   if (session() && session() === source.value)
     void fetch("/api/live", {
@@ -560,19 +568,32 @@ onBeforeUnmount(() => {
           ><i />弹幕{{ state.connection || "未接入" }}</span
         >
       </div>
-      <button v-if="active" :disabled="pending || !canControl" @click="stop">
-        <Square />{{
-          !live ? "结束试演" : state.pushing ? "结束导播并停止推流" : "结束导播"
-        }}
-      </button>
-      <button
-        v-else
-        :class="{ primary: !live }"
-        :disabled="pending || pushing || linking || !canStart"
-        @click="start"
-      >
-        <Play />{{ pending ? "正在准备…" : live ? "仅启动导播" : "开始试演" }}
-      </button>
+      <div>
+        <RecordingButton
+          ref="clip"
+          label="直播间"
+          :audio="voice.stream"
+          :canvas="canvas"
+          :disabled="!preview.length || !loaded || !canControl"
+        />
+        <button v-if="active" :disabled="pending || !canControl" @click="stop">
+          <Square />{{
+            !live
+              ? "结束试演"
+              : state.pushing
+                ? "结束导播并停止推流"
+                : "结束导播"
+          }}
+        </button>
+        <button
+          v-else
+          :class="{ primary: !live }"
+          :disabled="pending || pushing || linking || !canStart"
+          @click="start"
+        >
+          <Play />{{ pending ? "正在准备…" : live ? "仅启动导播" : "开始试演" }}
+        </button>
+      </div>
     </div>
     <p role="alert" class="problem" v-if="error || state.notice">
       {{ error || state.notice }}

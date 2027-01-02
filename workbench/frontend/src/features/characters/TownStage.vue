@@ -2,11 +2,13 @@
 import { ref, onMounted, onBeforeUnmount, computed } from "vue";
 import Residents from "./Residents.vue";
 import { sceneStage, followView } from "./sceneStage";
+import { rainSound } from "./rain";
 import { cameraDirector } from "./cameraDirector";
 
 import * as T from "three";
 import { flatFocus, type Model } from "./assembly";
 import type { Town } from "./community";
+import type { VideoFrameSink } from "./videoRecording";
 const props = defineProps<{
   town: Town;
   quiet: boolean;
@@ -20,6 +22,7 @@ const props = defineProps<{
   speaker: string;
   lip: number;
   monitor?: HTMLCanvasElement;
+  recordFrame?: VideoFrameSink;
   performers?: InstanceType<typeof Residents>;
 }>();
 const emit = defineEmits<{
@@ -31,6 +34,7 @@ const emit = defineEmits<{
   status: [msg: string];
   mix: [ctx: CanvasRenderingContext2D];
 }>();
+const audio = rainSound();
 const outside = computed(() => props.code === "@town");
 const visible = computed(() =>
   props.town.members.filter((m) =>
@@ -79,7 +83,7 @@ onMounted(async () => {
     ).json();
     if (signal.aborted || !host.value) return;
     const el = host.value;
-    const stage = sceneStage(el, model, signal);
+    const stage = sceneStage(el, model, signal, audio);
     const {
       scene,
       camera,
@@ -362,7 +366,10 @@ onMounted(async () => {
         frame = requestAnimationFrame(render);
         return;
       }
-      const ctx = stage.renderOutput(props.monitor);
+      const ctx = stage.renderOutput(
+        props.monitor,
+        focus && !actor?.body.visible ? undefined : props.recordFrame,
+      );
       if (ctx) emit("mix", ctx);
       photo = stage.photo;
       frame = requestAnimationFrame(render);

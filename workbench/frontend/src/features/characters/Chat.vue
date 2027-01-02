@@ -12,6 +12,7 @@ import SceneEditor from "./SceneEditor.vue";
 import {
   computed,
   ref,
+  shallowRef,
   nextTick,
   onMounted,
   onBeforeUnmount,
@@ -29,6 +30,8 @@ import {
   ChevronRight,
   X,
   Camera,
+  Video,
+  Square,
   CloudMoon,
   BedDouble,
   BrainCircuit,
@@ -69,7 +72,9 @@ import WorldEnvironment from "./WorldEnvironment.vue";
 import { weatherLabels } from "./weatherLabels";
 import InteractionStage from "./InteractionStage.vue";
 import Scenery from "./Scenery.vue";
-import { usePhoto } from "./photo";
+import { usePhoto, type PaintActor } from "./photo";
+import RecordingButton from "./RecordingButton.vue";
+import type { VideoFrameSink } from "./videoRecording";
 import PhotoPrint from "./PhotoPrint.vue";
 import { useVoice } from "./voice";
 type Message = {
@@ -262,11 +267,12 @@ function toggleJournal() {
     void scroll();
   }
 }
-const { lips, playing, play, stop, unlock } = useVoice(path);
+const { lips, playing, play, stop, unlock, stream } = useVoice(path);
 const affect = ref(settle()),
   reaction = ref<Reflex>(),
   release = ref<number>();
 const {
+  player: roomSpeaker,
   on: speakerOn,
   paused,
   volume,
@@ -1073,13 +1079,13 @@ async function changedWorld() {
     avatar.value = outfit.value || original.value;
   }
 }
+const recorder = ref<InstanceType<typeof RecordingButton>>();
+const recordFrame = shallowRef<VideoFrameSink>();
+const paintActor: PaintActor = (ctx, area) =>
+  interaction.value?.paint(ctx, area, () => player.value?.photo());
 const { takePhoto, photo } = usePhoto(
   () =>
-    spatial.value
-      ? stage3.value?.photo()
-      : scenery.value?.photo((ctx, area) =>
-          interaction.value?.paint(ctx, area, () => player.value?.photo()),
-        ),
+    spatial.value ? stage3.value?.photo() : scenery.value?.photo(paintActor),
   () => ({
     title: [p.value?.identity.name, world.value?.place.name]
       .filter(Boolean)
@@ -1203,6 +1209,17 @@ const toolbar = computed<BarAction[]>(() =>
       },
       {
         category: "scene",
+        label: recorder.value?.active ? "停止录制并保存" : "开始录制",
+        icon: recorder.value?.active ? Square : Video,
+        disabled:
+          recorder.value?.busy ||
+          (!recorder.value?.active &&
+            (!world.value || world.value.preparing || changing.value)),
+        note: "录制当前场景、角色配音和字幕",
+        run: () => recorder.value?.toggle(),
+      },
+      {
+        category: "scene",
         label: night.value ? "开灯" : "熄灯",
         icon: night.value ? Sun : Moon,
         supported: !!world.value?.lightKey,
@@ -1240,6 +1257,14 @@ const toolbar = computed<BarAction[]>(() =>
     :class="{ dim: night, collapsed: !historyOpen }"
   >
     <PhotoPrint v-if="photo" :photo="photo" @close="photo = undefined" />
+    <RecordingButton
+      ref="recorder"
+      v-model:frame="recordFrame"
+      menu
+      label="对话"
+      :audio="() => stream(roomSpeaker)"
+      :subtitle="subtitle"
+    />
     <section
       class="conversation-scene"
       :class="{ gaming: activity && !world?.asleep, focused: expanded }"
@@ -1249,6 +1274,7 @@ const toolbar = computed<BarAction[]>(() =>
       <SpatialStage
         v-if="world && spatial"
         ref="stage3"
+        :record-frame="recordFrame"
         :playing-board="!!activity && !expanded"
         :action="spatialAction"
         :key="
@@ -1277,6 +1303,12 @@ const toolbar = computed<BarAction[]>(() =>
       <Scenery
         ref="scenery"
         v-else-if="world"
+        :record-frame="
+          world.asleep || world.actorPlace || player?.ready
+            ? recordFrame
+            : undefined
+        "
+        :paint-actor="paintActor"
         :world="world"
         :foreground="foreground"
         :foot="foot"

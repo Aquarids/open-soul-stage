@@ -17,9 +17,12 @@ import {
 import { reflexPose } from "../../../../../src/modules/avatar/motion/reflex.mjs";
 import { sampleObject } from "../../../../../src/modules/world/object-motion.mjs";
 import type { World } from "./environment";
+import type { VideoFrameSink } from "./videoRecording";
+import { rainSound } from "./rain";
 const props = defineProps<{
   world: World;
   playingBoard?: boolean;
+  recordFrame?: VideoFrameSink;
   owner: string;
   texture?: HTMLCanvasElement;
   action?: { name: string; at: number };
@@ -45,6 +48,7 @@ const thought = ref<HTMLDivElement>();
 const host = ref<HTMLDivElement>(),
   error = ref("");
 const abort = new AbortController();
+const audio = rainSound();
 let dispose = () => {};
 let capture = () => null as string | null;
 let loaded!: (ok: boolean) => void;
@@ -88,7 +92,7 @@ onMounted(async () => {
     const data: { model: Model | null; scene: Model | null } = await res.json();
     if (!host.value) return;
     const el = host.value;
-    const stage = sceneStage(el, data.scene, abort.signal);
+    const stage = sceneStage(el, data.scene, abort.signal, audio);
     const others = peers.value!.attach(stage, abort.signal);
     const {
       scene,
@@ -568,7 +572,10 @@ onMounted(async () => {
         cam.projectionMatrix.elements[8] -= offset * 2;
         cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
       }
-      gl.render(scene, cam);
+      stage.renderOutput(
+        undefined,
+        hybrid && !flat.visible ? undefined : props.recordFrame,
+      );
       positionThought(hybrid ? 0 : lift);
       frame = requestAnimationFrame(render);
     }

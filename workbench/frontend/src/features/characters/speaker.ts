@@ -196,6 +196,7 @@ export function useSpeaker(
     close();
   });
   return {
+    player,
     panel,
     volume,
     on,

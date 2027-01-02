@@ -1,6 +1,7 @@
 import * as T from "three";
 import { installSigns } from "./signs";
 import { photoSize } from "./photo";
+import type { VideoFrameSink } from "./videoRecording";
 import { makeBed } from "./resting";
 import { assemble, sightLine, type Model } from "./assembly";
 import { sceneLight } from "./sceneLight";
@@ -10,7 +11,7 @@ import { townCrowd, type Crowd } from "./crowd";
 import { storyEffects } from "./storyEffects";
 import type { Environment, WorldNotice } from "./environment";
 import { cloudBank } from "./clouds";
-import { rainSound } from "./rain";
+import type { rainSound } from "./rain";
 import { daylight } from "../../../../../src/modules/world/daylight.mjs";
 
 export const followView = { distance: 7.6, theta: 0.12, pitch: 0.28 };
@@ -33,6 +34,7 @@ export function sceneStage(
   el: HTMLElement,
   model: Model | null,
   signal: AbortSignal,
+  audio: ReturnType<typeof rainSound>,
 ) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(39, 1, 0.04, 1000);
@@ -40,8 +42,7 @@ export function sceneStage(
   gl.setPixelRatio(Math.min(2, devicePixelRatio));
   const indoor = !!model?.indoor;
   const windowVisible = !indoor || !!model?.positions?.window;
-  const clouds = cloudBank(),
-    audio = rainSound();
+  const clouds = cloudBank();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const skyLayer = document.createElement("canvas");
   skyLayer.style.cssText =
@@ -270,20 +271,29 @@ export function sceneStage(
     sun,
     hemi,
   );
-  function paintSky(output: HTMLCanvasElement) {
-    const ctx = output.getContext("2d")!;
-    const gradient = ctx.createLinearGradient(0, 0, 0, output.height);
+  function paintSky(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+  ) {
+    const gradient = ctx.createLinearGradient(0, 0, 0, height);
     gradient.addColorStop(0, skyTop);
     gradient.addColorStop(0.58, skyHorizon);
     gradient.addColorStop(1, "#647897");
     ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, output.width, output.height);
-    ctx.drawImage(skyLayer, 0, 0, output.width, output.height);
-    return ctx;
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(skyLayer, 0, 0, width, height);
   }
-  function renderOutput(output?: HTMLCanvasElement) {
+  function renderOutput(output?: HTMLCanvasElement, frame?: VideoFrameSink) {
     if (!output || !skyTop) {
       gl.render(scene, camera);
+      if (frame && skyTop) {
+        const canvas = gl.domElement;
+        frame(canvas.width, canvas.height, (ctx) => {
+          paintSky(ctx, canvas.width, canvas.height);
+          ctx.drawImage(canvas, 0, 0);
+        });
+      }
       return;
     }
     scene.traverseVisible((o) => {
@@ -295,7 +305,8 @@ export function sceneStage(
     )
       gl.setDrawingBufferSize(output.width, output.height, 1);
     gl.render(scene, camera);
-    const ctx = paintSky(output);
+    const ctx = output.getContext("2d")!;
+    paintSky(ctx, output.width, output.height);
     ctx.drawImage(gl.domElement, 0, 0, output.width, output.height);
     return ctx;
   }
@@ -313,7 +324,8 @@ export function sceneStage(
     const size = gl.getSize(new T.Vector2()),
       ratio = gl.getPixelRatio();
     Object.assign(output, photoSize(size.x, size.y));
-    const ctx = paintSky(output);
+    const ctx = output.getContext("2d")!;
+    paintSky(ctx, output.width, output.height);
     const hidden: T.Object3D[] = [];
     scene.traverseVisible((o) => {
       if (o.userData.ui) hidden.push(o);
