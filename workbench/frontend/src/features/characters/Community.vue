@@ -46,6 +46,7 @@ import { chatLocation, type Town } from "./community";
 import { chooseSubject } from "./cameraDirector";
 import { deviceZone } from "./environment";
 import StorySettings from "./StorySettings.vue";
+import ThinkingInterval from "./ThinkingInterval.vue";
 import WorldEnvironment from "./WorldEnvironment.vue";
 const broadcast = ref(true),
   players = ref<string[]>([]),
@@ -977,25 +978,12 @@ onBeforeUnmount(() => {
           <small
             >开启后居民会自行安排活动和下次思考的时间。来信、活动结束或新的感受可以提前唤起。关闭页面后仍会调用灵魂模型并计费。暂停自主活动后，已开始的事项仍会在复核或完成时唤起角色。</small
           >
-          <label
-            >空闲最短间隔（现实时间）<select
-              :value="town.period"
-              @change="
-                request({
-                  op: 'period',
-                  seconds: +($event.target as HTMLSelectElement).value,
-                })
-              "
-            >
-              <option
-                v-for="n in [15, 30, 60, 120, 300, 600]"
-                :key="n"
-                :value="n"
-              >
-                {{ n < 60 ? n + " 秒" : n / 60 + " 分钟" }}
-              </option>
-            </select></label
-          >
+          <ThinkingInterval
+            :seconds="town.period"
+            :disabled="pending"
+            @change="request({ op: 'period', seconds: $event })"
+          />
+          <small>按现实时间计算，与直播间共用。角色可以选择稍后再想。</small>
           <button
             class="accent"
             :disabled="pending || (!town.running && (!me || !town.ready))"

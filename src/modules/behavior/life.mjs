@@ -490,7 +490,7 @@ export function nextDecision(m, action, now, period, policy) {
         : l.plans.some((p) => p.state === "active")
           ? 3
           : 10 / l.day.pace));
-  const due = now + Math.max(period * 1000, clamp(pace, 0.25, 120) * minute);
+  const due = now + Math.max(period * 1000, clamp(pace, 1 / 60, 120) * minute);
   return Math.min(
     due,
     m.activity?.end ?? m.activity?.reviewAt ?? Infinity,

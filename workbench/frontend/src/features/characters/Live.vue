@@ -30,6 +30,8 @@ import {
   Star,
 } from "lucide-vue-next";
 import TownStage from "./TownStage.vue";
+import ThinkingInterval from "./ThinkingInterval.vue";
+import StorySettings from "./StorySettings.vue";
 import Residents from "./Residents.vue";
 import { useVoice } from "./voice";
 import VoiceInput from "./VoiceInput.vue";
@@ -285,19 +287,18 @@ async function speak(line: Line) {
     error.value = message(e);
   }
 }
-async function updateTown(on?: boolean) {
+async function updateTown(command?: Record<string, unknown>) {
   const revision = ++worldRevision;
   const headers = { "X-User-Time-Zone": deviceZone() };
   const r = await fetch(
     "/api/community",
-    on === undefined
+    command === undefined
       ? { headers, cache: "no-store" }
       : {
           method: "POST",
           headers: { ...headers, "Content-Type": "application/json" },
           body: JSON.stringify({
-            op: "run",
-            on,
+            ...command,
             save: town.value?.universe.current.saveId,
           }),
         },
@@ -310,12 +311,12 @@ async function updateTown(on?: boolean) {
   init = true;
   refresh = performance.now() + 1600;
 }
-async function toggleThinking() {
+async function setWorld(command: Record<string, unknown>) {
   if (switching.value || !town.value) return;
   switching.value = true;
   error.value = "";
   try {
-    await updateTown(!town.value.running);
+    await updateTown(command);
   } catch (e) {
     error.value = message(e);
   } finally {
@@ -696,7 +697,7 @@ onBeforeUnmount(() => {
                   (!town.running && (!town.ready || !town.members.length))
                 "
                 title="与世界自主活动同步。开启后，参播角色在空闲时也能主动说话，关闭页面后世界仍会消耗模型额度。"
-                @click="toggleThinking"
+                @click="setWorld({ op: 'run', on: !town?.running })"
               >
                 <Brain />自主思考<span class="toggle" />
               </button>
@@ -866,13 +867,26 @@ onBeforeUnmount(() => {
               >去世界添加角色</RouterLink
             >
           </div>
+          <ThinkingInterval
+            v-if="town"
+            :seconds="town.period"
+            :disabled="switching"
+            @change="setWorld({ op: 'period', seconds: $event })"
+          />
           <p>
-            开启「自主思考」后，角色会按世界节奏自主活动和发言，离开直播页后世界仍会调用模型。
+            与世界共用，按现实时间计算。开启「自主思考」后，直播间空闲时角色可以主动发言。离开直播页后世界仍会调用模型。
           </p>
           <p v-if="!live">
             试演会调用真实模型和已开启的配音。仅在本机预览，不会公开推流。
           </p>
         </section>
+        <StorySettings
+          v-if="town"
+          :town="town"
+          :pending="switching || !canControl"
+          @apply="setWorld"
+          @browse="market?.open(['story'])"
+        />
         <details class="box announcement">
           <summary>
             <Megaphone />直播公告<small>{{
@@ -990,7 +1004,12 @@ onBeforeUnmount(() => {
           <section class="box">
             <h2>B 站画面推流</h2>
             <p>
-              只需直播中心的推流地址和串流密钥。无需弹幕授权或额外录屏，请保持本页在前台。
+              有推流码时，填写 B
+              站的推流地址和串流密钥即可公开推流，请保持本页在前台。
+            </p>
+            <p v-if="!state.pushing">
+              没有推流码？点「仅启动导播」，打开「纯净画面」，用 B
+              站直播姬捕捉窗口和声音，在直播姬中开播。
             </p>
             <form @submit.prevent="togglePush">
               <template v-if="!state.pushing">

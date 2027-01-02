@@ -1995,8 +1995,8 @@ export function community({
       }
     } else if (c.op === "period") {
       check(
-        Number.isInteger(c.seconds) && c.seconds >= 15 && c.seconds <= 3600,
-        "思考间隔为 15–3600 秒",
+        Number.isInteger(c.seconds) && c.seconds >= 1 && c.seconds <= 3600,
+        "思考间隔为 1–3600 秒",
       );
       state.period = c.seconds;
       for (const a of state.members)
@@ -3032,6 +3032,18 @@ export function community({
         restore(before);
         throw e;
       }
+    },
+    liveStory(id) {
+      const m = lookup(id);
+      const narrative = state.narrative;
+      if (!m || !narrative || narrative.finished) return;
+      const { calendar, role } = worlds.context(id).story ?? {};
+      const notices = story
+        .notices(m)
+        .filter((v) => v.scope === "local" || v.scope === "world")
+        .slice(-3)
+        .map(({ scope, fact }) => ({ scope, fact }));
+      return { name: narrative.name, calendar, role, notices };
     },
     enqueueLive(id, event) {
       if (!lookup(id) || sleeping(id))

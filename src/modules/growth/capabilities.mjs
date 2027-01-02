@@ -45,7 +45,7 @@ export const policies = {
     "思考与互动",
     "自主意图与唤醒",
     "根据当前活动、意图数量和感受强度估计下次思考间隔（分钟）。优先采用角色自己选择的时间，新事件可提前唤起。",
-    { minutes: [0.25, 120] },
+    { minutes: [1 / 60, 120] },
     { active: false, plans: 2, period: 60, pressure: 38, hourlyPace: 1.05 },
   ],
   habits: [

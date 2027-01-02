@@ -207,6 +207,7 @@ export function liveApi({
     notice = "";
     s.room = liveRoom({
       hosts: () => cast,
+      storyFor: town.liveStory,
       autonomousInterval: () =>
         worlds.shared.running ? worlds.shared.period * 1000 : 0,
       seconds,
